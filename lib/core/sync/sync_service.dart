@@ -122,6 +122,9 @@ class SyncService {
 
         await DeviceIdentity.saveAuthToken(token);
         await DeviceIdentity.saveServerUrl(candidate);
+        // A new registration joins a sync group whose data may be older than
+        // this device's last sync, so pull everything again.
+        await _setLastSyncMs(0);
         _repo = SyncRepository(baseUrl: candidate, authToken: token);
         _startPeriodicSync();
         return true;
