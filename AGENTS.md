@@ -26,7 +26,8 @@ GitHub Releases (not on Play). Repo: `serdevir91/stream_app`.
 - UI kit (v2, branch `ui-v2-perf`): `lib/core/widgets/ui_kit.dart` — `PosterCard`,
   `MediaRail` (lazy rails), `posterGridDelegate` (grid tiles sized from real column
   width), `SectionHeader`, `EmptyState`, `SettingsGroup`, `Breakpoints` (rail ≥840).
-  Shell `home_screen.dart`: 5 tabs Home/Search/Anime/Library/Settings.
+  Shell `home_screen.dart`: 4 tabs Home/Search/Library/Settings. Anime lives in home
+  categories (owner 2026-12-16: no separate Anime tab).
 - Player: `player/presentation/widgets/playback_bridge.dart` wraps ExoPlayer
   (video_player), media_kit and VLC behind one API (state, seek, quality tracks);
   `player_controls.dart` draws the controls (double-tap ±10 s, hold 2x, lock, speed,
