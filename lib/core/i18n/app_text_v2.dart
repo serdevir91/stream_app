@@ -4,6 +4,9 @@ const Map<String, Map<String, String>> v2Translations = {
   'en': {
     'series': 'Series',
     'all': 'All',
+    'pinned_source': 'Fixed source',
+    'pinned_source_desc': 'Every movie and episode opens with this source until you change it',
+    'pinned_source_auto': 'Auto (best source)',
     'left': 'left',
     'playback_speed': 'Speed',
     'normal': 'Normal',
@@ -54,6 +57,9 @@ const Map<String, Map<String, String>> v2Translations = {
   'tr': {
     'series': 'Dizi',
     'all': 'Tümü',
+    'pinned_source': 'Sabit kaynak',
+    'pinned_source_desc': 'Değiştirene kadar tüm film ve bölümler bu kaynakla açılır',
+    'pinned_source_auto': 'Otomatik (en iyi kaynak)',
     'left': 'kaldı',
     'playback_speed': 'Hız',
     'normal': 'Normal',

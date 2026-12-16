@@ -546,6 +546,13 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
       _isResolving = true;
     });
 
+    // A source pinned in Settings wins over the one saved in watch history.
+    final pinnedId = settings.preferredSourceId.trim();
+    final preferredId =
+        pinnedId.isNotEmpty ? pinnedId : (preferredSourceId?.trim() ?? '');
+    final usePreferred = preferredId.isNotEmpty &&
+        (settings.autoSelectSource || pinnedId.isNotEmpty);
+
     try {
       final streams = <Map<String, dynamic>>[];
       Future<List<Map<String, dynamic>>> resolveAnime() async {
@@ -605,10 +612,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
       if (addons.isNotEmpty) {
         try {
           final contentType = widget.mediaItem.type == 'tv' ? 'series' : 'movie';
-          final hasPreferredSource =
-              (preferredSourceId?.trim().isNotEmpty ?? false) ||
-              settings.preferredSourceId.trim().isNotEmpty;
-          if (settings.autoSelectSource && !hasPreferredSource && !preferAnimeSources) {
+          if (settings.autoSelectSource && preferredId.isEmpty && !preferAnimeSources) {
             // Auto play: start on the first good source instead of waiting
             // for every addon.
             final data = await addonService.resolveFast(
@@ -643,11 +647,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
               }
               // Auto-play with a preferred source: go as soon as that
               // source answers instead of waiting for the slowest add-on.
-              final preferredId = (preferredSourceId?.trim().isNotEmpty ?? false)
-                  ? preferredSourceId!.trim()
-                  : settings.preferredSourceId.trim();
-              if (settings.autoSelectSource &&
-                  preferredId.isNotEmpty &&
+              if (usePreferred &&
                   progress.streams.any((s) => s['addon_id']?.toString() == preferredId)) {
                 streams.addAll(progress.streams);
                 break;
@@ -685,18 +685,16 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
         return;
       }
 
-      if (settings.autoSelectSource) {
-        final preferredSourceIdToUse =
-            preferredSourceId?.trim().isNotEmpty == true
-            ? preferredSourceId!.trim()
-            : settings.preferredSourceId.trim();
+      final pinnedHit = pinnedId.isNotEmpty &&
+          prioritizedStreams.any((s) => s['addon_id']?.toString() == pinnedId);
+      if (settings.autoSelectSource || pinnedHit) {
         final preferredMirror = settings.preferredMirror.trim().toLowerCase();
         Map<String, dynamic>? selected;
 
         // 1. Check user preferred source first
-        if (preferredSourceIdToUse.isNotEmpty) {
+        if (usePreferred) {
           final matchingStreams = prioritizedStreams
-              .where((s) => s['addon_id']?.toString() == preferredSourceIdToUse)
+              .where((s) => s['addon_id']?.toString() == preferredId)
               .toList();
           if (matchingStreams.isNotEmpty) {
             if (preferredMirror.isNotEmpty && preferredMirror != 'auto') {

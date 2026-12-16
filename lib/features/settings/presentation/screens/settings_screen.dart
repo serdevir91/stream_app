@@ -560,6 +560,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final settings = ref.watch(appSettingsProvider);
     final text = ref.watch(appTextProvider);
     final animeExtensions = ref.watch(animeExtensionsProvider);
+    final addons = ref.watch(addonsProvider);
     _ensureInitialized(settings);
     final hasToken = _tmdbTokenController.text.trim().isNotEmpty;
 
@@ -705,6 +706,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(builder: (_) => const AddonManagerScreen()),
             ),
+          ),
+          _choiceTile<String>(
+            icon: Icons.push_pin_rounded,
+            title: text.t('pinned_source'),
+            subtitle: text.t('pinned_source_desc'),
+            value: _preferredSourceId,
+            options: [
+              ('', text.t('pinned_source_auto')),
+              for (final a in addons.where((a) => a.enabled)) (a.id, a.name),
+              if (_preferredSourceId.isNotEmpty &&
+                  !addons.any((a) => a.enabled && a.id == _preferredSourceId))
+                (_preferredSourceId, _preferredSourceId),
+            ],
+            onChanged: (v) => _apply(() => _preferredSourceId = v),
           ),
           _navTile(
             icon: Icons.extension_rounded,

@@ -144,9 +144,9 @@ void _openPlayer(
   int episode = 1,
 }) {
   final settings = ref.read(appSettingsProvider);
-  final effectiveSourceId = (sourceId ?? '').trim().isNotEmpty
-      ? sourceId!.trim()
-      : settings.preferredSourceId.trim();
+  // A source pinned in Settings wins over the one saved in history.
+  final pinned = settings.preferredSourceId.trim();
+  final effectiveSourceId = pinned.isNotEmpty ? pinned : (sourceId ?? '').trim();
   Navigator.of(context).push(
     MaterialPageRoute(
       builder: (_) => DarkScope(
