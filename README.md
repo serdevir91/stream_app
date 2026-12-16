@@ -36,14 +36,14 @@ watch history, a personal library, and runtime app settings.
 
 ## Download
 
-### Android (v1.0.29)
+### Android (v1.0.30)
 
 | Architecture | File | Size |
 |-------------|------|------|
-| Universal (All Devices) | [app-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.29/app-release.apk) | ~240 MB |
-| ARM64 (most devices) | [app-arm64-v8a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.29/app-arm64-v8a-release.apk) | ~81 MB |
-| ARM 32-bit (older devices) | [app-armeabi-v7a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.29/app-armeabi-v7a-release.apk) | ~73 MB |
-| x86_64 (emulators) | [app-x86_64-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.29/app-x86_64-release.apk) | ~92 MB |
+| Universal (All Devices) | [app-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.30/app-release.apk) | ~233 MB |
+| ARM64 (most devices) | [app-arm64-v8a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.30/app-arm64-v8a-release.apk) | ~77 MB |
+| ARM 32-bit (older devices) | [app-armeabi-v7a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.30/app-armeabi-v7a-release.apk) | ~71 MB |
+| x86_64 (emulators) | [app-x86_64-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.30/app-x86_64-release.apk) | ~89 MB |
 
 > Most modern phones use ARM64. If unsure, download the Universal or ARM64 version.
 >
