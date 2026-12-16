@@ -28,6 +28,14 @@ import 'package:dio/dio.dart';
 import 'features/downloads/presentation/providers/download_provider.dart';
 
 void main() async {
+  await bootstrap();
+  runApp(const ProviderScope(child: MyApp()));
+}
+
+/// Opens local storage and services, and schedules the work the first
+/// frame does not need. Kept apart from [main] so other entry points
+/// (tests, smoke runs) start the app the same way.
+Future<void> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   await SystemChrome.setPreferredOrientations([
@@ -75,8 +83,6 @@ void main() async {
     },
   );
   initDownloadService(downloadService);
-
-  runApp(const ProviderScope(child: MyApp()));
 
   // Work the first frame does not need runs after it.
   WidgetsBinding.instance.addPostFrameCallback((_) async {

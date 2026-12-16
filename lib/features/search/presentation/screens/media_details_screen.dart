@@ -41,6 +41,10 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
   bool _isResolving = false;
   String? _resolveProgress;
   int? _highlightedEpisodeNumber;
+  // Episodes are drawn in pages: a long season used to build every tile and
+  // still image up front.
+  static const int _episodePage = 30;
+  int _episodeLimit = _episodePage;
   int _selectedTabIndex = 0;
   final Map<int, GlobalKey> _episodeKeys = {};
   late final ScrollController _scrollController;
@@ -112,8 +116,20 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
     }
   }
 
+  /// Quality label for a download: the stream's own label, capped at the
+  /// preferred quality from settings (HLS downloads then pick that variant).
+  String _downloadQuality(Map<String, dynamic> stream) {
+    final label = (stream['quality'] ?? stream['resolution'] ?? '1080p').toString();
+    final preferred = ref.read(appSettingsProvider).preferredHeight;
+    if (preferred == null) return label;
+    final height = int.tryParse(RegExp(r'(\d{3,4})').firstMatch(label)?.group(1) ?? '');
+    if (height == null || height > preferred) return '${preferred}p';
+    return label;
+  }
+
   void _scrollToEpisode(int seasonNumber, int episodeNumber) {
     setState(() {
+      if (episodeNumber + 5 > _episodeLimit) _episodeLimit = episodeNumber + 5;
       _selectedSeason = seasonNumber;
       _selectedTabIndex = 0; // Switch to Episodes tab
     });
@@ -532,52 +548,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
 
     try {
       final streams = <Map<String, dynamic>>[];
-      if (addons.isNotEmpty) {
-        try {
-          final contentType = widget.mediaItem.type == 'tv' ? 'series' : 'movie';
-          final hasPreferredSource =
-              (preferredSourceId?.trim().isNotEmpty ?? false) ||
-              settings.preferredSourceId.trim().isNotEmpty;
-          if (settings.autoSelectSource && !hasPreferredSource && !preferAnimeSources) {
-            // Auto play: start on the first good source instead of waiting
-            // for every addon.
-            final data = await addonService.resolveFast(
-              query: widget.mediaItem.title,
-              tmdbId: widget.mediaItem.id,
-              contentType: contentType,
-              season: season,
-              episode: episode,
-            );
-            streams.addAll(
-              (data['streams'] as List<dynamic>? ?? <dynamic>[])
-                  .whereType<Map>()
-                  .map((entry) => Map<String, dynamic>.from(entry)),
-            );
-          } else {
-            await for (final progress in addonService.resolveStream(
-              query: widget.mediaItem.title,
-              tmdbId: widget.mediaItem.id,
-              contentType: contentType,
-              season: season,
-              episode: episode,
-              preferAnimeSources: preferAnimeSources,
-            )) {
-              if (mounted && progress.total > 1) {
-                setState(() {
-                  _resolveProgress = '${progress.finished}/${progress.total}';
-                });
-              }
-              if (progress.done) {
-                streams.addAll(progress.streams);
-              }
-            }
-          }
-        } catch (e) {
-          debugPrint('AddonService resolve error: $e');
-        }
-      }
-
-      if (preferAnimeSources) {
+      Future<List<Map<String, dynamic>>> resolveAnime() async {
         try {
           final animeResolver = ref.read(animeStreamResolverProvider);
           final animeExts = ref.read(animeExtensionsProvider);
@@ -623,14 +594,80 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
             tmdbId: rawTmdbId,
             extensions: animeExts,
           );
-          for (final s in animeStreams.reversed) {
-            final url = s['url']?.toString() ?? '';
-            if (url.isNotEmpty && !streams.any((existing) => existing['url'] == url)) {
-              streams.insert(0, s);
+          return animeStreams;
+        } catch (e) {
+          debugPrint('Anime resolver in MediaDetailsScreen error: $e');
+          return const [];
+        }
+      }
+
+      final animeFuture = preferAnimeSources ? resolveAnime() : null;
+      if (addons.isNotEmpty) {
+        try {
+          final contentType = widget.mediaItem.type == 'tv' ? 'series' : 'movie';
+          final hasPreferredSource =
+              (preferredSourceId?.trim().isNotEmpty ?? false) ||
+              settings.preferredSourceId.trim().isNotEmpty;
+          if (settings.autoSelectSource && !hasPreferredSource && !preferAnimeSources) {
+            // Auto play: start on the first good source instead of waiting
+            // for every addon.
+            final data = await addonService.resolveFast(
+              query: widget.mediaItem.title,
+              tmdbId: widget.mediaItem.id,
+              contentType: contentType,
+              season: season,
+              episode: episode,
+            );
+            streams.addAll(
+              (data['streams'] as List<dynamic>? ?? <dynamic>[])
+                  .whereType<Map>()
+                  .map((entry) => Map<String, dynamic>.from(entry)),
+            );
+          } else {
+            await for (final progress in addonService.resolveStream(
+              query: widget.mediaItem.title,
+              tmdbId: widget.mediaItem.id,
+              contentType: contentType,
+              season: season,
+              episode: episode,
+              preferAnimeSources: preferAnimeSources,
+            )) {
+              if (mounted && progress.total > 1) {
+                setState(() {
+                  _resolveProgress = '${progress.finished}/${progress.total}';
+                });
+              }
+              if (progress.done) {
+                streams.addAll(progress.streams);
+                break;
+              }
+              // Auto-play with a preferred source: go as soon as that
+              // source answers instead of waiting for the slowest add-on.
+              final preferredId = (preferredSourceId?.trim().isNotEmpty ?? false)
+                  ? preferredSourceId!.trim()
+                  : settings.preferredSourceId.trim();
+              if (settings.autoSelectSource &&
+                  preferredId.isNotEmpty &&
+                  progress.streams.any((s) => s['addon_id']?.toString() == preferredId)) {
+                streams.addAll(progress.streams);
+                break;
+              }
             }
           }
         } catch (e) {
-          debugPrint('Anime resolver in MediaDetailsScreen error: $e');
+          debugPrint('AddonService resolve error: $e');
+        }
+      }
+
+      // Anime lookups (Jikan + extensions) run alongside the add-on resolve
+      // instead of after it.
+      if (animeFuture != null) {
+        final animeStreams = await animeFuture;
+        for (final s in animeStreams.reversed) {
+          final url = s['url']?.toString() ?? '';
+          if (url.isNotEmpty && !streams.any((existing) => existing['url'] == url)) {
+            streams.insert(0, s);
+          }
         }
       }
 
@@ -1047,7 +1084,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                       final s = streams[idx];
                       final streamUrl = (s['url'] ?? '').toString();
                       final provider = (s['provider'] ?? s['name'] ?? 'Kaynak ${idx + 1}').toString();
-                      final quality = (s['quality'] ?? s['resolution'] ?? '1080p').toString();
+                      final quality = _downloadQuality(s);
                       final isDirect = s['is_direct_link'] == true;
 
                       return Card(
@@ -1196,7 +1233,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
         if (streams.isNotEmpty) {
           final s = streams.first;
           final streamUrl = (s['url'] ?? '').toString();
-          final quality = (s['quality'] ?? '1080p').toString();
+          final quality = _downloadQuality(s);
           final itemId = 'tv_${widget.mediaItem.id}_s${season}_e${ep.episodeNumber}';
           final downloadItem = DownloadItem(
             id: itemId,
@@ -2499,7 +2536,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
             ListView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              itemCount: episodes.length,
+              itemCount: episodes.length.clamp(0, _episodeLimit),
               itemBuilder: (itemContext, index) {
                 final episode = episodes[index];
                 final episodeRuntimeMinutes = episode.runtimeMinutes ?? runtimeMinutes;
@@ -2725,6 +2762,19 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                 );
               },
             ),
+            if (episodes.length > _episodeLimit)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Center(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => setState(() => _episodeLimit += _episodePage),
+                    icon: const Icon(Icons.expand_more_rounded),
+                    label: Text(
+                      '${text.t('show_more')} (${episodes.length - _episodeLimit})',
+                    ),
+                  ),
+                ),
+              ),
           ],
         );
       },

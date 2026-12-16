@@ -3,6 +3,7 @@
 const Map<String, Map<String, String>> v2Translations = {
   'en': {
     'series': 'Series',
+    'all': 'All',
     'left': 'left',
     'playback_speed': 'Speed',
     'normal': 'Normal',
@@ -48,9 +49,11 @@ const Map<String, Map<String, String>> v2Translations = {
     'not_configured': 'Not set',
     'settings_about': 'About',
     'version': 'Version',
+    'show_more': 'Show more',
   },
   'tr': {
     'series': 'Dizi',
+    'all': 'Tümü',
     'left': 'kaldı',
     'playback_speed': 'Hız',
     'normal': 'Normal',
@@ -96,5 +99,6 @@ const Map<String, Map<String, String>> v2Translations = {
     'not_configured': 'Ayarlanmadı',
     'settings_about': 'Hakkında',
     'version': 'Sürüm',
+    'show_more': 'Daha fazla göster',
   },
 };

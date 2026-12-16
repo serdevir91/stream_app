@@ -582,7 +582,7 @@ class _SeekBarState extends State<_SeekBar> {
         return Row(
           children: [
             SizedBox(
-              width: 58,
+              width: 54,
               child: Text(
                 formatPlaybackTime(pos),
                 style: const TextStyle(color: Colors.white, fontSize: 12.5, fontFeatures: [FontFeature.tabularFigures()]),
@@ -599,6 +599,7 @@ class _SeekBarState extends State<_SeekBar> {
                   overlayColor: accent.withValues(alpha: 0.2),
                   thumbShape: RoundSliderThumbShape(enabledThumbRadius: _dragMs != null ? 9 : 7),
                   showValueIndicator: ShowValueIndicator.never,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
                 ),
                 child: Slider(
                   value: posMs,
@@ -660,7 +661,9 @@ class _SeekFeedback extends StatelessWidget {
                   ? const BorderRadius.horizontal(right: Radius.circular(400))
                   : const BorderRadius.horizontal(left: Radius.circular(400)),
             ),
-            child: Center(
+            // Above the center buttons, so the label never covers them.
+            child: Align(
+              alignment: const Alignment(0, -0.3),
               child: _Pill(
                 icon: side < 0 ? Icons.fast_rewind_rounded : Icons.fast_forward_rounded,
                 label: '${side < 0 ? '-' : '+'}$seconds s',

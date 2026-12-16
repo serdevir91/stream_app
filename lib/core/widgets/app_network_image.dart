@@ -46,7 +46,7 @@ class AppNetworkImage extends StatelessWidget {
             : w;
         final cacheWidth = side == null ? null : (side * dpr).round().clamp(64, 1920);
         return CachedNetworkImage(
-          imageUrl: url,
+          imageUrl: _tmdbForWidth(url, cacheWidth),
           fit: fit,
           width: width,
           height: height,
@@ -62,6 +62,22 @@ class AppNetworkImage extends StatelessWidget {
         );
       },
     );
+  }
+
+  /// TMDB serves fixed sizes; pick the smallest one that covers the decode
+  /// width, so small posters download less and large heroes stay sharp.
+  static String _tmdbForWidth(String url, int? width) {
+    if (width == null || !url.contains('image.tmdb.org/t/p/w')) return url;
+    final size = width <= 185
+        ? 'w185'
+        : width <= 342
+            ? 'w342'
+            : width <= 500
+                ? 'w500'
+                : width <= 780
+                    ? 'w780'
+                    : 'w1280';
+    return url.replaceFirst(RegExp(r'/t/p/w\d+/'), '/t/p/$size/');
   }
 
   static double? _finite(double? v) =>

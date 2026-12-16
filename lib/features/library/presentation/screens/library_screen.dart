@@ -9,6 +9,7 @@ import '../../../downloads/presentation/screens/downloads_tab.dart';
 import '../providers/library_provider.dart';
 import '../providers/watched_provider.dart';
 import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/widgets/ui_kit.dart';
 
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
@@ -158,47 +159,18 @@ class LibraryScreen extends ConsumerWidget {
     Widget? header,
   }) {
     if (items.isEmpty && header == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.video_library_outlined,
-                size: 64,
-                color: Colors.grey.shade600,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                text.t(emptyTextKey),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 16,
-                  color: Colors.grey.shade400,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
+      return EmptyState(
+        icon: Icons.video_library_outlined,
+        message: text.t(emptyTextKey),
       );
     }
-
-    final int crossAxisCount =
-        (MediaQuery.of(context).size.width / 120).floor().clamp(3, 8);
 
     return CustomScrollView(
       slivers: [
         if (header != null)
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.only(
-                left: 12,
-                right: 12,
-                top: 12,
-                bottom: 4,
-              ),
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
               child: header,
             ),
           ),
@@ -209,184 +181,56 @@ class LibraryScreen extends ConsumerWidget {
               child: Center(
                 child: Text(
                   text.t(emptyTextKey),
-                  style: TextStyle(
-                    color: Colors.grey.shade400,
-                    fontSize: 15,
-                  ),
+                  style: TextStyle(color: context.fgMuted, fontSize: 15),
                 ),
               ),
             ),
           )
         else
           SliverPadding(
-            padding: const EdgeInsets.all(12),
-            sliver: SliverGrid(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: crossAxisCount,
-                childAspectRatio: 2 / 3,
-                crossAxisSpacing: 10,
-                mainAxisSpacing: 10,
-              ),
-              delegate: SliverChildBuilderDelegate(
-                (context, index) {
-                  final item = items[index];
-                  return _buildGridCard(context, ref, text, item, onRemove);
-                },
-                childCount: items.length,
-              ),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            sliver: SliverGrid.builder(
+              gridDelegate: posterGridDelegate(context),
+              itemCount: items.length,
+              itemBuilder: (context, index) {
+                final item = items[index];
+                return PosterCard(
+                  title: item.title,
+                  imageUrl: item.posterUrl,
+                  rating: item.rating,
+                  subtitle: text.t(item.type == 'tv' ? 'series' : 'movie'),
+                  badge: _RemoveBadge(onTap: () => onRemove(item)),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => DarkScope(child: MediaDetailsScreen(mediaItem: item)),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
       ],
     );
   }
+}
 
-  Widget _buildGridCard(
-    BuildContext context,
-    WidgetRef ref,
-    AppText text,
-    MediaItem item,
-    void Function(MediaItem item) onRemove,
-  ) {
+class _RemoveBadge extends StatelessWidget {
+  const _RemoveBadge({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (context) => DarkScope(child: MediaDetailsScreen(mediaItem: item)),
-          ),
-        );
-      },
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Poster Image or Fallback
-            item.posterUrl != null
-                ? AppNetworkImage(
-                    item.posterUrl!,
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) =>
-                        _buildFallbackPoster(item),
-                  )
-                : _buildFallbackPoster(item),
-
-            // Rating Badge (top-left)
-            if (item.rating != null && item.rating! > 0)
-              Positioned(
-                top: 6,
-                left: 6,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.75),
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.15),
-                      width: 0.5,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.star, color: Colors.amber, size: 10),
-                      const SizedBox(width: 3),
-                      Text(
-                        item.rating!.toStringAsFixed(1),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-            // Delete overlay (top-right)
-            Positioned(
-              top: 6,
-              right: 6,
-              child: GestureDetector(
-                onTap: () => onRemove(item),
-                behavior: HitTestBehavior.opaque,
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.black.withValues(alpha: 0.75),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.15),
-                      width: 0.5,
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.close,
-                    size: 14,
-                    color: Colors.white70,
-                  ),
-                ),
-              ),
-            ),
-
-            // Bottom subtle overlay with type badge
-            Positioned(
-              bottom: 6,
-              left: 6,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2.5),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  text.t(item.type).toUpperCase(),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 8,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ),
-          ],
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        padding: const EdgeInsets.all(5),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: Colors.black.withValues(alpha: 0.7),
         ),
-      ),
-    );
-  }
-
-  Widget _buildFallbackPoster(MediaItem item) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.grey.shade900, Colors.grey.shade800],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
-      padding: const EdgeInsets.all(8),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            item.type == 'tv' ? Icons.tv : Icons.movie,
-            color: Colors.grey.shade500,
-            size: 32,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            item.title,
-            textAlign: TextAlign.center,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.grey,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
+        child: const Icon(Icons.close_rounded, size: 14, color: Colors.white),
       ),
     );
   }

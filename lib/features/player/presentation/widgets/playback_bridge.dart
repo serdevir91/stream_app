@@ -233,6 +233,7 @@ class _NativeBridge extends PlaybackBridge {
   }
 
   final vp.VideoPlayerController controller;
+  String? _lockedId;
   bool _lastPlaying = false;
   bool _lastBuffering = false;
 
@@ -273,13 +274,15 @@ class _NativeBridge extends PlaybackBridge {
     if (!supportsQuality) return const [];
     final tracks = await controller.getVideoTracks();
     if (tracks.length < 2) return const [];
+    // In adaptive mode ExoPlayer marks every variant as selected, so the
+    // pick the user made is tracked here instead.
     final out = [
       for (final t in tracks)
         QualityOption(
           id: t.id,
           height: t.height,
           bitrate: t.bitrate,
-          selected: t.isSelected,
+          selected: t.id == _lockedId,
           raw: t,
         ),
     ];
@@ -293,6 +296,7 @@ class _NativeBridge extends PlaybackBridge {
   @override
   Future<void> selectQuality(QualityOption? option) {
     final raw = option?.raw;
+    _lockedId = raw is vp.VideoTrack ? option!.id : null;
     return controller.selectVideoTrack(raw is vp.VideoTrack ? raw : null);
   }
 

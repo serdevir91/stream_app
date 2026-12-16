@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../theme/theme_x.dart';
 import 'app_network_image.dart';
@@ -36,6 +37,53 @@ String tmdbSized(String? url, String size) {
 }
 
 /// Section title with an optional "see all" action.
+/// Responsive grid for [PosterCard]s: poster 2:3 plus two text lines.
+SliverGridDelegate posterGridDelegate(BuildContext context) {
+  return PosterGridDelegate(
+    maxTileWidth: Breakpoints.isWide(context) ? 170 : 130,
+    textHeight: 46 * MediaQuery.textScalerOf(context).scale(1),
+  );
+}
+
+/// Tile height follows the real tile width (2:3 poster) plus a fixed text
+/// block, so titles never overflow whatever the column count.
+class PosterGridDelegate extends SliverGridDelegate {
+  const PosterGridDelegate({
+    required this.maxTileWidth,
+    required this.textHeight,
+    this.spacing = 12,
+    this.runSpacing = 14,
+  });
+
+  final double maxTileWidth;
+  final double textHeight;
+  final double spacing;
+  final double runSpacing;
+
+  @override
+  SliverGridLayout getLayout(SliverConstraints constraints) {
+    final width = constraints.crossAxisExtent;
+    final count = ((width + spacing) / (maxTileWidth + spacing)).ceil().clamp(2, 12);
+    final tileWidth = (width - spacing * (count - 1)) / count;
+    final tileHeight = tileWidth * 1.5 + textHeight;
+    return SliverGridRegularTileLayout(
+      crossAxisCount: count,
+      mainAxisStride: tileHeight + runSpacing,
+      crossAxisStride: tileWidth + spacing,
+      childMainAxisExtent: tileHeight,
+      childCrossAxisExtent: tileWidth,
+      reverseCrossAxis: axisDirectionIsReversed(constraints.crossAxisDirection),
+    );
+  }
+
+  @override
+  bool shouldRelayout(PosterGridDelegate old) =>
+      old.maxTileWidth != maxTileWidth ||
+      old.textHeight != textHeight ||
+      old.spacing != spacing ||
+      old.runSpacing != runSpacing;
+}
+
 class SectionHeader extends StatelessWidget {
   const SectionHeader(this.title, {super.key, this.onMore, this.trailing});
 

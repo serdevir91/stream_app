@@ -5,7 +5,7 @@ import '../../../../core/theme/theme_x.dart';
 import '../../../../core/i18n/app_text.dart';
 import '../../../search/presentation/screens/media_details_screen.dart';
 import '../providers/home_provider.dart';
-import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/widgets/ui_kit.dart';
 
 class CategoryMediaScreen extends ConsumerWidget {
   final String categoryKey;
@@ -35,101 +35,35 @@ class CategoryMediaScreen extends ConsumerWidget {
       body: mediaAsync.when(
         data: (items) {
           if (items.isEmpty) {
-            return Center(
-              child: Text(text.t('no_data')),
-            );
+            return EmptyState(icon: Icons.movie_filter_outlined, message: text.t('no_data'));
           }
           return GridView.builder(
-            padding: const EdgeInsets.all(12),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: crossAxisCount,
-              childAspectRatio: crossAxisCount == 3 ? 0.62 : 0.68,
-              crossAxisSpacing: 10,
-              mainAxisSpacing: 10,
-            ),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            gridDelegate: posterGridDelegate(context),
             itemCount: items.length,
             itemBuilder: (context, index) {
               final item = items[index];
-              return GestureDetector(
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => DarkScope(child: MediaDetailsScreen(mediaItem: item)),
-                    ),
-                  );
-                },
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            if (item.posterUrl != null && item.posterUrl!.isNotEmpty)
-                              AppNetworkImage(
-                                item.posterUrl!,
-                                fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) => const ColoredBox(
-                                  color: Colors.grey,
-                                  child: Icon(Icons.movie, size: 50),
-                                ),
-                              )
-                            else
-                              const ColoredBox(
-                                color: Colors.grey,
-                                child: Icon(Icons.movie, size: 50),
-                              ),
-                            Positioned(
-                              top: 8,
-                              right: 8,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: Colors.black.withValues(alpha: 0.7),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(Icons.star, color: Colors.amber, size: 12),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      item.rating?.toStringAsFixed(1) ?? 'N/A',
-                                      style: const TextStyle(
-                                        fontSize: 10, 
-                                        fontWeight: FontWeight.bold,
-                                        color: Colors.white,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                    ),
-                    Text(
-                      text.t(item.type).toUpperCase(),
-                      style: TextStyle(fontSize: 10, color: Colors.grey.shade400),
-                    ),
-                  ],
+              return PosterCard(
+                title: item.title,
+                imageUrl: item.posterUrl,
+                rating: item.rating,
+                subtitle: text.t(item.type == 'tv' ? 'series' : 'movie'),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => DarkScope(child: MediaDetailsScreen(mediaItem: item)),
+                  ),
                 ),
               );
             },
           );
         },
         loading: () => const Center(child: CircularProgressIndicator()),
-        error: (err, _) => Center(child: Text('Error: $err')),
+        error: (err, _) => EmptyState(
+          icon: Icons.wifi_off_rounded,
+          message: '$err',
+          actionLabel: text.t('try_again'),
+          onAction: () => ref.invalidate(categoryMediaProvider(categoryKey)),
+        ),
       ),
     );
   }
