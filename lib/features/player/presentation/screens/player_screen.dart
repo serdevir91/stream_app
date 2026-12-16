@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:io';
 import '../../../../core/theme/theme_x.dart';
@@ -181,6 +182,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       VlcPlayerController c => PlaybackBridge.vlc(c),
       _ => null,
     };
+    final bridge = _bridge;
+    if (bridge != null) {
+      // Save the moment playback pauses, not only on the 15 s timer.
+      var wasPlaying = bridge.state.value.playing;
+      bridge.state.addListener(() {
+        final playing = bridge.state.value.playing;
+        if (wasPlaying && !playing && !_isDisposed) unawaited(_saveProgress());
+        wasPlaying = playing;
+      });
+    }
     if (old != null) {
       // The old bridge's listeners may still be attached in this frame.
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -341,6 +352,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     }
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
+      // Persist now: the OS may kill the app while it is in the background.
+      unawaited(_saveProgress());
       if (_isDirectLink) {
         if (_nativeController != null) {
           try {
@@ -1742,13 +1755,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       final result = await _embedWebViewController
           ?.runJavaScriptReturningResult(js);
       final seconds = double.tryParse(result.toString()) ?? 0;
-      if (seconds > 1) return (seconds * 1000).toInt();
+      if (seconds > 1 && seconds.isFinite) {
+        return _lastEmbedDurationMs = (seconds * 1000).toInt();
+      }
     } catch (_) {}
     try {
       if (_windowsEmbedController != null) {
         final result = await _windowsEmbedController?.executeScript(js);
         final seconds = double.tryParse(result.toString()) ?? 0;
-        if (seconds > 1) return (seconds * 1000).toInt();
+        if (seconds > 1 && seconds.isFinite) {
+          return _lastEmbedDurationMs = (seconds * 1000).toInt();
+        }
       }
     } catch (_) {}
     return _episodeRuntimeMs();
@@ -1936,6 +1953,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
           _vlcViewController = vlc;
           _isLoading = false;
         });
+        if (resumeMs > 0) unawaited(_resumeVlcAt(vlc, resumeMs));
         _startProgressAutosave();
         unawaited(_attachOnlineSubtitle(streamUrl));
       } else if (_useNativePlayer) {
@@ -1991,8 +2009,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     if (message != null && message.isNotEmpty) {
       debugPrint('Player message: $message');
     }
+  }
 
-    _initPlaybackPosition();
+  /// VLC has no start offset, so seek once it knows the duration.
+  Future<void> _resumeVlcAt(VlcPlayerController vlc, int positionMs) async {
+    for (var i = 0; i < 40; i++) {
+      if (_isDisposed || _vlcViewController != vlc) return;
+      if (vlc.value.isInitialized && vlc.value.duration.inMilliseconds > 0) break;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    if (_isDisposed || _vlcViewController != vlc) return;
+    try {
+      await vlc.seekTo(Duration(milliseconds: positionMs));
+    } catch (_) {}
   }
 
   String _applyEmbedPlaybackParameters(String url, {int startAtMs = 0}) {
@@ -2959,14 +2988,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     if (_effectiveNextEpisodeNumber == null) return;
 
     bool isNearEnd = false;
-    if (_isDirectLink && _player != null) {
-      try {
-        final pos = _player!.state.position;
-        final dur = _player!.state.duration;
-        if (dur.inMilliseconds > 0) {
-          isNearEnd = (dur.inMilliseconds - pos.inMilliseconds) <= 45000;
-        }
-      } catch (_) {}
+    if (_isDirectLink) {
+      final p = _directProgress();
+      if (p.dur > 0) isNearEnd = (p.dur - p.pos) <= 45000;
     } else {
       final elapsed = _currentEmbedPositionMs;
       final runtimeMs = _episodeRuntimeMs();
@@ -3178,176 +3202,120 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     }
   }
 
-  Future<void> _initPlaybackPosition() async {
-    if (!ref.read(appSettingsProvider).watchHistoryEnabled) {
-      return;
+  int _lastDirectPosMs = 0;
+  int _lastDirectDurMs = 0;
+  bool _sessionWatched = false;
+
+  /// Position and duration of the active direct engine (ExoPlayer, media_kit
+  /// or VLC). The last real values are kept, so saves made after the engine
+  /// stopped (next episode, dispose) still have them.
+  ({int pos, int dur}) _directProgress() {
+    final pos = _currentPlaybackPositionMs();
+    final dur = _currentDurationMs();
+    if (pos > 0) _lastDirectPosMs = pos;
+    if (dur > 0) _lastDirectDurMs = dur;
+    return (pos: _lastDirectPosMs, dur: _lastDirectDurMs);
+  }
+
+  /// Position, duration and watched flag for the current playback, or null
+  /// when there is nothing worth saving yet. [finishing] is set when the
+  /// viewer leaves for the next episode: close to the end then counts as
+  /// watched (end credits are usually skipped).
+  ({int pos, int dur, bool watched})? _progressSample({
+    int? embedPositionMs,
+    bool finishing = false,
+  }) {
+    final threshold = ref.read(appSettingsProvider).completionPercentage / 100.0;
+    int pos;
+    int dur;
+    bool watched;
+    if (_isDirectLink) {
+      final p = _directProgress();
+      if (p.pos <= 0) return null;
+      pos = p.pos;
+      if (p.dur > 0) {
+        dur = p.dur;
+        watched = pos >= dur * threshold;
+      } else {
+        // Unknown length (some live-style HLS): store an estimate that
+        // never claims the title is finished.
+        dur = math.max(_episodeRuntimeMs(), pos + 60000);
+        watched = false;
+      }
+    } else {
+      pos = embedPositionMs ?? _currentEmbedPositionMs;
+      if (pos < 5000) return null;
+      final realDur = _lastEmbedDurationMs ?? 0;
+      if (realDur > 0) {
+        dur = realDur;
+        pos = math.min(pos, dur);
+        watched = pos >= dur * threshold;
+      } else {
+        final runtime = _episodeRuntimeMs();
+        watched = pos >= runtime * threshold;
+        dur = math.max(runtime, pos + 1000);
+      }
     }
+    if (finishing && !watched) {
+      watched = pos >= dur * 0.7 || dur - pos <= 5 * 60 * 1000;
+    }
+    return (pos: pos, dur: dur, watched: watched);
+  }
+
+  /// Writes one history row. A title marked watched stays watched for this
+  /// session and in history (rewatching does not clear the checkmark; the
+  /// details screen's checkmark is the way to unmark it). Everything that
+  /// touches `ref` runs before the first await, so this also works from
+  /// dispose().
+  Future<void> _writeProgress(({int pos, int dur, bool watched}) sample) async {
+    if (!ref.read(appSettingsProvider).watchHistoryEnabled) return;
     final repo = ref.read(watchHistoryRepositoryProvider);
-    final history = repo.getProgress(
+    final existing = repo.getProgress(
       widget.mediaId,
       mediaType: _normalizedMediaType,
       season: widget.season,
       episode: widget.episode,
     );
-    if (history == null || history.lastPosition <= 0 || history.isWatched) {
-      return;
+    final watched =
+        sample.watched || _sessionWatched || (existing?.isWatched ?? false);
+    if (sample.watched) {
+      _sessionWatched = true;
+      _noteCompletion(true);
     }
-
-    // Native player resume
-    if (_nativeController != null) {
-      try {
-        for (int i = 0; i < 20; i++) {
-          if (_isDisposed || _nativeController == null) return;
-          if (_nativeController!.value.isInitialized &&
-              _nativeController!.value.duration.inMilliseconds > 0) {
-            break;
-          }
-          await Future<void>.delayed(const Duration(milliseconds: 250));
-        }
-        if (_isDisposed || _nativeController == null) return;
-        final rawTarget = history.duration > 0
-            ? history.lastPosition.clamp(0, history.duration - 1500)
-            : history.lastPosition;
-        await _nativeController!.seekTo(Duration(milliseconds: rawTarget));
-        await _nativeController!.play();
-      } catch (e) {
-        debugPrint('Native resume seek failed: $e');
-      }
-      return;
-    }
-
-    if (_player == null) {
-      return;
-    }
-
     try {
-      // Wait for player to be ready.
-      for (int i = 0; i < 20; i++) {
-        if (_isDisposed || _player == null) {
-          return;
-        }
-        if (_player!.state.duration.inMilliseconds > 0) {
-          break;
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-      }
-
-      if (_isDisposed || _player == null) {
-        return;
-      }
-
-      final rawTarget = history.duration > 0
-          ? history.lastPosition.clamp(0, history.duration - 1500)
-          : history.lastPosition;
-      await _player!.seek(Duration(milliseconds: rawTarget));
-      await _player!.play();
+      await repo.saveProgress(
+        WatchHistory(
+          mediaId: widget.mediaId,
+          title: widget.title,
+          mediaType: _normalizedMediaType,
+          season: widget.season,
+          episode: widget.episode,
+          posterUrl: widget.posterUrl,
+          backdropUrl: widget.backdropUrl,
+          sourceId: _currentAddonId ?? widget.sourceId,
+          lastPosition: sample.pos,
+          duration: sample.dur,
+          isWatched: watched,
+        ),
+      );
     } catch (e) {
-      debugPrint('Resume seek failed: $e');
+      debugPrint('Error saving progress: $e');
     }
   }
 
-  Future<void> _saveProgress() async {
-    if (!ref.read(appSettingsProvider).watchHistoryEnabled) {
-      return;
-    }
-    final repo = ref.read(watchHistoryRepositoryProvider);
-    final completionThreshold =
-        ref.read(appSettingsProvider).completionPercentage / 100.0;
-
-    if (!_isDirectLink) {
+  Future<void> _saveProgress({bool finishing = false}) async {
+    if (!ref.read(appSettingsProvider).watchHistoryEnabled) return;
+    int? embedPos;
+    if (!_isDirectLink && !finishing) {
       try {
-        final elapsed = await _getEmbedVideoPositionMs();
-        if (elapsed < 5000) {
-          return;
-        }
-
-        final runtimeMs = await _getEmbedVideoDurationMs();
-        final position = elapsed.clamp(0, runtimeMs - 1000);
-        final isWatched = position >= (runtimeMs * completionThreshold);
-        _noteCompletion(isWatched);
-
-        await repo.saveProgress(
-          WatchHistory(
-            mediaId: widget.mediaId,
-            title: widget.title,
-            mediaType: _normalizedMediaType,
-            season: widget.season,
-            episode: widget.episode,
-            posterUrl: widget.posterUrl,
-            backdropUrl: widget.backdropUrl,
-            sourceId: widget.sourceId,
-            lastPosition: position,
-            duration: runtimeMs,
-            isWatched: isWatched,
-          ),
-        );
-      } catch (e) {
-        debugPrint("Error saving embed progress: $e");
-      }
-      return;
+        embedPos = await _getEmbedVideoPositionMs();
+        await _getEmbedVideoDurationMs(); // fills _lastEmbedDurationMs when known
+      } catch (_) {}
+      if (_isDisposed) return;
     }
-
-    // Native player (video_player package)
-    if (_nativeController != null && _nativeController!.value.isInitialized) {
-      try {
-        final pos = _nativeController!.value.position.inMilliseconds;
-        final rawDur = _nativeController!.value.duration.inMilliseconds;
-        final dur = rawDur > 0 ? rawDur : _episodeRuntimeMs();
-        if (pos > 0 && dur > 0) {
-          final isWatched = pos >= dur * completionThreshold;
-          _noteCompletion(isWatched);
-          await repo.saveProgress(
-            WatchHistory(
-              mediaId: widget.mediaId,
-              title: widget.title,
-              mediaType: _normalizedMediaType,
-              season: widget.season,
-              episode: widget.episode,
-              posterUrl: widget.posterUrl,
-              backdropUrl: widget.backdropUrl,
-              sourceId: widget.sourceId,
-              lastPosition: pos,
-              duration: dur,
-              isWatched: isWatched,
-            ),
-          );
-        }
-      } catch (e) {
-        debugPrint("Error saving native progress: $e");
-      }
-      return;
-    }
-
-    // Media kit player
-    if (_player == null) return;
-    try {
-      final pos = _player!.state.position.inMilliseconds;
-      final rawDur = _player!.state.duration.inMilliseconds;
-      final dur = rawDur > 0 ? rawDur : _episodeRuntimeMs();
-
-      if (pos > 0 && dur > 0) {
-        final isWatched = pos >= dur * completionThreshold;
-        _noteCompletion(isWatched);
-
-        await repo.saveProgress(
-          WatchHistory(
-            mediaId: widget.mediaId,
-            title: widget.title,
-            mediaType: _normalizedMediaType,
-            season: widget.season,
-            episode: widget.episode,
-            posterUrl: widget.posterUrl,
-            backdropUrl: widget.backdropUrl,
-            sourceId: widget.sourceId,
-            lastPosition: pos,
-            duration: dur,
-            isWatched: isWatched,
-          ),
-        );
-      }
-    } catch (e) {
-      debugPrint("Error saving progress: $e");
-    }
+    final sample = _progressSample(embedPositionMs: embedPos, finishing: finishing);
+    if (sample == null) return;
+    await _writeProgress(sample);
   }
 
   void _retryCurrentPlayback() {
@@ -3401,28 +3369,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     final embedElapsedMs = _currentEmbedPositionMs;
     _embedWatchStopwatch.stop();
 
-    int? capturedPositionMs;
-    int? capturedDurationMs;
-    if (_isDirectLink &&
-        _nativeController != null &&
-        _nativeController!.value.isInitialized) {
-      try {
-        capturedPositionMs = _nativeController!.value.position.inMilliseconds;
-        capturedDurationMs = _nativeController!.value.duration.inMilliseconds;
-      } catch (_) {}
-    } else if (_isDirectLink &&
-        _vlcViewController != null &&
-        _vlcViewController!.value.isInitialized) {
-      try {
-        capturedPositionMs = _vlcViewController!.value.position.inMilliseconds;
-        capturedDurationMs = _vlcViewController!.value.duration.inMilliseconds;
-      } catch (_) {}
-    } else if (_isDirectLink && player != null) {
-      try {
-        capturedPositionMs = player.state.position.inMilliseconds;
-        capturedDurationMs = player.state.duration.inMilliseconds;
-      } catch (_) {}
-    }
+    // Capture progress BEFORE the engines stop and reset their position.
+    final finalSample = ref.read(appSettingsProvider).watchHistoryEnabled
+        ? _progressSample(embedPositionMs: embedElapsedMs > 0 ? embedElapsedMs : null)
+        : null;
 
     // Stop all playback to prevent background audio.
     _stopAllPlayback();
@@ -3457,11 +3407,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       } catch (_) {}
     }
 
-    _saveFinalProgress(
-      capturedPositionMs: capturedPositionMs,
-      capturedDurationMs: capturedDurationMs,
-      embedElapsedMs: embedElapsedMs,
-    );
+    if (finalSample != null) unawaited(_writeProgress(finalSample));
     WakelockPlus.disable();
     _restoreSystemUiMode();
     _bridge?.dispose();
@@ -3469,81 +3415,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     _directCaption.dispose();
     _embedCaption.dispose();
     super.dispose();
-  }
-
-  Future<void> _saveFinalProgress({
-    int? capturedPositionMs,
-    int? capturedDurationMs,
-    required int embedElapsedMs,
-  }) async {
-    if (!ref.read(appSettingsProvider).watchHistoryEnabled) {
-      return;
-    }
-    final repo = ref.read(watchHistoryRepositoryProvider);
-    final completionThreshold =
-        ref.read(appSettingsProvider).completionPercentage / 100.0;
-
-    if (_isDirectLink &&
-        capturedPositionMs != null &&
-        capturedPositionMs > 0) {
-      final finalDur = (capturedDurationMs != null && capturedDurationMs > 0)
-          ? capturedDurationMs
-          : _episodeRuntimeMs();
-      final isWatched =
-          capturedPositionMs >= finalDur * completionThreshold;
-      _noteCompletion(isWatched);
-      try {
-        await repo.saveProgress(
-          WatchHistory(
-            mediaId: widget.mediaId,
-            title: widget.title,
-            mediaType: _normalizedMediaType,
-            season: widget.season,
-            episode: widget.episode,
-            posterUrl: widget.posterUrl,
-            backdropUrl: widget.backdropUrl,
-            sourceId: widget.sourceId,
-            lastPosition: capturedPositionMs,
-            duration: finalDur,
-            isWatched: isWatched,
-          ),
-        );
-      } catch (e) {
-        debugPrint("Error saving final progress: $e");
-      }
-      return;
-    }
-
-    // Embed mode fallback.
-    final pos = (_lastEmbedPositionMs != null && _lastEmbedPositionMs! > 0)
-        ? _lastEmbedPositionMs!
-        : (embedElapsedMs > 5000 ? embedElapsedMs : 0);
-    if (pos < 5000) return;
-    final runtimeMs = (_lastEmbedDurationMs != null && _lastEmbedDurationMs! > 0)
-        ? _lastEmbedDurationMs!
-        : _episodeRuntimeMs();
-    final position = pos.clamp(0, runtimeMs - 1000);
-    final isWatched = position >= (runtimeMs * completionThreshold);
-    _noteCompletion(isWatched);
-    try {
-      await repo.saveProgress(
-        WatchHistory(
-          mediaId: widget.mediaId,
-          title: widget.title,
-          mediaType: _normalizedMediaType,
-          season: widget.season,
-          episode: widget.episode,
-          posterUrl: widget.posterUrl,
-          backdropUrl: widget.backdropUrl,
-          sourceId: widget.sourceId,
-          lastPosition: position,
-          duration: runtimeMs,
-          isWatched: isWatched,
-        ),
-      );
-    } catch (e) {
-      debugPrint("Error saving final embed progress: $e");
-    }
   }
 
   @override
@@ -3990,6 +3861,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     final nextEp = _effectiveNextEpisodeNumber;
     final nextSeason = _effectiveNextSeasonNumber ?? widget.season;
     if (nextEp == null) return;
+    // Reads position synchronously, before the engines stop.
+    unawaited(_saveProgress(finishing: true));
     _stopAllPlayback();
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
@@ -4564,41 +4437,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     // Capture current playback position before switching
     int currentPos = 0;
     if (_isDirectLink) {
-      if (_nativeController != null && _nativeController!.value.isInitialized) {
-        currentPos = _nativeController!.value.position.inMilliseconds;
-      } else if (_player != null) {
-        currentPos = _player!.state.position.inMilliseconds;
-      }
+      currentPos = _directProgress().pos;
     } else {
       currentPos = _currentEmbedPositionMs;
     }
     if (currentPos > 0) {
       _savedPositionMs = currentPos;
-      // Also save progress in background
-      final repo = ref.read(watchHistoryRepositoryProvider);
-      final dur = _isDirectLink
-          ? (_nativeController?.value.duration.inMilliseconds ?? _player?.state.duration.inMilliseconds ?? _episodeRuntimeMs())
-          : _episodeRuntimeMs();
-      final completionThreshold = ref.read(appSettingsProvider).completionPercentage / 100.0;
-      final isWatched = currentPos >= (dur * completionThreshold);
-      _noteCompletion(isWatched);
-      unawaited(
-        repo.saveProgress(
-          WatchHistory(
-            mediaId: widget.mediaId,
-            title: widget.title,
-            mediaType: _normalizedMediaType,
-            season: widget.season,
-            episode: widget.episode,
-            posterUrl: widget.posterUrl,
-            backdropUrl: widget.backdropUrl,
-            sourceId: stream['addon_id']?.toString() ?? widget.sourceId,
-            lastPosition: currentPos,
-            duration: dur > 0 ? dur : _episodeRuntimeMs(),
-            isWatched: isWatched,
-          ),
-        ),
-      );
+      unawaited(_saveProgress());
     }
 
     _currentAddonId = stream['addon_id']?.toString() ?? _currentAddonId;

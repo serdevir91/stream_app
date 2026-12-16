@@ -4,6 +4,8 @@ const Map<String, Map<String, String>> v2Translations = {
   'en': {
     'series': 'Series',
     'all': 'All',
+    'mark_earlier_question': 'Mark the earlier episodes as watched too?',
+    'mark_earlier_action': 'Mark all',
     'pinned_source': 'Fixed source',
     'pinned_source_desc': 'Every movie and episode opens with this source until you change it',
     'pinned_source_auto': 'Auto (best source)',
@@ -57,6 +59,8 @@ const Map<String, Map<String, String>> v2Translations = {
   'tr': {
     'series': 'Dizi',
     'all': 'Tümü',
+    'mark_earlier_question': 'Önceki bölümler de izlendi olarak işaretlensin mi?',
+    'mark_earlier_action': 'Hepsini işaretle',
     'pinned_source': 'Sabit kaynak',
     'pinned_source_desc': 'Değiştirene kadar tüm film ve bölümler bu kaynakla açılır',
     'pinned_source_auto': 'Otomatik (en iyi kaynak)',

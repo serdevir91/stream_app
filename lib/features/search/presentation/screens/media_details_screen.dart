@@ -99,20 +99,99 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
       } else {
         await repo.deleteByHistoryId('tv_${widget.mediaItem.id}_s${season}_e$episodeNumber');
       }
-    } else {
-      final newHistory = WatchHistory(
-        mediaId: widget.mediaItem.id,
-        title: widget.mediaItem.title,
-        mediaType: 'tv',
-        season: season,
-        episode: episodeNumber,
-        posterUrl: widget.mediaItem.posterUrl,
-        backdropUrl: widget.mediaItem.backdropUrl,
-        lastPosition: 1,
-        duration: 1,
-        isWatched: true,
+      return;
+    }
+
+    await _markEpisodesWatched([(season: season, episode: episodeNumber)], tvEpisodeHistory);
+
+    // Offer to fill in the earlier episodes the viewer skipped marking.
+    final seasons = ref.read(seriesSeasonsProvider(widget.mediaItem.id)).value ?? const <Season>[];
+    final earlier = _episodesBefore(seasons, season, episodeNumber)
+        .where((t) => !(tvEpisodeHistory[_episodeHistoryKey(t.season, t.episode)]?.isWatched ?? false))
+        .toList();
+    if (earlier.isEmpty || !mounted) return;
+    final text = ref.read(appTextProvider);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text.t('mark_earlier_question')),
+          action: SnackBarAction(
+            label: text.t('mark_earlier_action'),
+            onPressed: () => _markEpisodesWatched(
+              earlier,
+              tvEpisodeHistory,
+              furthestAtLeast: (season: season, episode: episodeNumber),
+            ),
+          ),
+        ),
       );
-      await repo.saveProgress(newHistory);
+  }
+
+  /// Episodes that come before S[season]E[episode], oldest first. Specials
+  /// (season 0) are left out.
+  List<({int season, int episode})> _episodesBefore(
+    List<Season> seasons,
+    int season,
+    int episode,
+  ) {
+    final result = <({int season, int episode})>[];
+    final ordered = seasons.where((s) => s.seasonNumber > 0).toList()
+      ..sort((a, b) => a.seasonNumber.compareTo(b.seasonNumber));
+    for (final s in ordered) {
+      if (s.seasonNumber > season) break;
+      final last = s.seasonNumber == season ? episode - 1 : s.episodeCount;
+      for (var e = 1; e <= last; e++) {
+        result.add((season: s.seasonNumber, episode: e));
+      }
+    }
+    return result;
+  }
+
+  /// Marks episodes watched by hand. Rows keep their measured duration, and
+  /// an episode older than the one the viewer is on keeps an old timestamp,
+  /// so Continue Watching stays on the furthest episode.
+  Future<void> _markEpisodesWatched(
+    List<({int season, int episode})> targets,
+    Map<String, WatchHistory> tvEpisodeHistory, {
+    ({int season, int episode})? furthestAtLeast,
+  }) async {
+    final repo = ref.read(watchHistoryRepositoryProvider);
+    ({int season, int episode})? furthest = furthestAtLeast;
+    for (final h in tvEpisodeHistory.values) {
+      if (furthest == null ||
+          h.season > furthest.season ||
+          (h.season == furthest.season && h.episode > furthest.episode)) {
+        furthest = (season: h.season, episode: h.episode);
+      }
+    }
+    final oldest = tvEpisodeHistory.values.fold<int>(
+      DateTime.now().millisecondsSinceEpoch,
+      (m, h) => h.updatedAtMs < m ? h.updatedAtMs : m,
+    );
+    for (final t in targets) {
+      final existing = tvEpisodeHistory[_episodeHistoryKey(t.season, t.episode)];
+      final behind = furthest != null &&
+          (t.season < furthest.season ||
+              (t.season == furthest.season && t.episode < furthest.episode));
+      final duration = (existing?.duration ?? 0) > 1 ? existing!.duration : 1;
+      await repo.saveProgress(
+        WatchHistory(
+          mediaId: widget.mediaItem.id,
+          title: widget.mediaItem.title,
+          mediaType: 'tv',
+          season: t.season,
+          episode: t.episode,
+          posterUrl: widget.mediaItem.posterUrl,
+          backdropUrl: widget.mediaItem.backdropUrl,
+          sourceId: existing?.sourceId,
+          lastPosition: duration,
+          duration: duration,
+          isWatched: true,
+          updatedAtMs: behind ? (existing?.updatedAtMs ?? oldest - 1) : null,
+        ),
+        useProvidedUpdatedAt: behind,
+      );
     }
   }
 
