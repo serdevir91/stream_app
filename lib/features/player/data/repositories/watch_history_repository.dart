@@ -187,6 +187,83 @@ class WatchHistoryRepository {
     return result;
   }
 
+  /// Marks episodes of a series watched by hand. Rows keep a measured
+  /// duration when one exists. The furthest episode of the series (marked
+  /// now or already in history) gets the newest timestamp, so Continue
+  /// Watching stays on it; every row gets a fresh timestamp so sync sends it.
+  Future<void> markEpisodesWatched({
+    required String mediaId,
+    required String title,
+    String? posterUrl,
+    String? backdropUrl,
+    required List<({int season, int episode})> episodes,
+  }) async {
+    if (episodes.isEmpty) return;
+    final rows = <String, WatchHistory>{
+      for (final h in getAllHistory())
+        if (h.mediaId == mediaId && _normalizeMediaType(h.mediaType) == 'tv')
+          '${h.season}_${h.episode}': h,
+    };
+    int order(({int season, int episode}) t) => t.season * 100000 + t.episode;
+
+    final targets = {for (final t in episodes) '${t.season}_${t.episode}': t}
+        .values
+        .toList()
+      ..sort((a, b) => order(a).compareTo(order(b)));
+    ({int season, int episode}) furthest = targets.last;
+    for (final h in rows.values) {
+      final t = (season: h.season, episode: h.episode);
+      if (order(t) > order(furthest)) furthest = t;
+    }
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var stamp = now - targets.length - 1;
+    for (final t in targets) {
+      if (t == furthest) continue;
+      await _saveWatchedEpisode(rows['${t.season}_${t.episode}'], t,
+          mediaId: mediaId, title: title, posterUrl: posterUrl,
+          backdropUrl: backdropUrl, at: stamp++);
+    }
+    final furthestRow = rows['${furthest.season}_${furthest.episode}'];
+    if (targets.contains(furthest)) {
+      await _saveWatchedEpisode(furthestRow, furthest,
+          mediaId: mediaId, title: title, posterUrl: posterUrl,
+          backdropUrl: backdropUrl, at: now);
+    } else if (furthestRow != null) {
+      await saveProgress(furthestRow.copyWith(updatedAtMs: now),
+          useProvidedUpdatedAt: true);
+    }
+  }
+
+  Future<void> _saveWatchedEpisode(
+    WatchHistory? existing,
+    ({int season, int episode}) t, {
+    required String mediaId,
+    required String title,
+    String? posterUrl,
+    String? backdropUrl,
+    required int at,
+  }) {
+    final duration = (existing?.duration ?? 0) > 1 ? existing!.duration : 1;
+    return saveProgress(
+      WatchHistory(
+        mediaId: mediaId,
+        title: title,
+        mediaType: 'tv',
+        season: t.season,
+        episode: t.episode,
+        posterUrl: posterUrl,
+        backdropUrl: backdropUrl,
+        sourceId: existing?.sourceId,
+        lastPosition: duration,
+        duration: duration,
+        isWatched: true,
+        updatedAtMs: at,
+      ),
+      useProvidedUpdatedAt: true,
+    );
+  }
+
   Stream<int> watchChanges() {
     return Stream<int>.multi((controller) {
       controller.add(_changeVersion);

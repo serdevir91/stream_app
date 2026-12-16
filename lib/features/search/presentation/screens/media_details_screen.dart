@@ -102,7 +102,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
       return;
     }
 
-    await _markEpisodesWatched([(season: season, episode: episodeNumber)], tvEpisodeHistory);
+    await _markEpisodesWatched([(season: season, episode: episodeNumber)]);
 
     // Offer to fill in the earlier episodes the viewer skipped marking.
     final seasons = ref.read(seriesSeasonsProvider(widget.mediaItem.id)).value ?? const <Season>[];
@@ -118,11 +118,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
           content: Text(text.t('mark_earlier_question')),
           action: SnackBarAction(
             label: text.t('mark_earlier_action'),
-            onPressed: () => _markEpisodesWatched(
-              earlier,
-              tvEpisodeHistory,
-              furthestAtLeast: (season: season, episode: episodeNumber),
-            ),
+            onPressed: () => _markEpisodesWatched(earlier),
           ),
         ),
       );
@@ -148,51 +144,14 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
     return result;
   }
 
-  /// Marks episodes watched by hand. Rows keep their measured duration, and
-  /// an episode older than the one the viewer is on keeps an old timestamp,
-  /// so Continue Watching stays on the furthest episode.
-  Future<void> _markEpisodesWatched(
-    List<({int season, int episode})> targets,
-    Map<String, WatchHistory> tvEpisodeHistory, {
-    ({int season, int episode})? furthestAtLeast,
-  }) async {
-    final repo = ref.read(watchHistoryRepositoryProvider);
-    ({int season, int episode})? furthest = furthestAtLeast;
-    for (final h in tvEpisodeHistory.values) {
-      if (furthest == null ||
-          h.season > furthest.season ||
-          (h.season == furthest.season && h.episode > furthest.episode)) {
-        furthest = (season: h.season, episode: h.episode);
-      }
-    }
-    final oldest = tvEpisodeHistory.values.fold<int>(
-      DateTime.now().millisecondsSinceEpoch,
-      (m, h) => h.updatedAtMs < m ? h.updatedAtMs : m,
-    );
-    for (final t in targets) {
-      final existing = tvEpisodeHistory[_episodeHistoryKey(t.season, t.episode)];
-      final behind = furthest != null &&
-          (t.season < furthest.season ||
-              (t.season == furthest.season && t.episode < furthest.episode));
-      final duration = (existing?.duration ?? 0) > 1 ? existing!.duration : 1;
-      await repo.saveProgress(
-        WatchHistory(
+  Future<void> _markEpisodesWatched(List<({int season, int episode})> targets) {
+    return ref.read(watchHistoryRepositoryProvider).markEpisodesWatched(
           mediaId: widget.mediaItem.id,
           title: widget.mediaItem.title,
-          mediaType: 'tv',
-          season: t.season,
-          episode: t.episode,
           posterUrl: widget.mediaItem.posterUrl,
           backdropUrl: widget.mediaItem.backdropUrl,
-          sourceId: existing?.sourceId,
-          lastPosition: duration,
-          duration: duration,
-          isWatched: true,
-          updatedAtMs: behind ? (existing?.updatedAtMs ?? oldest - 1) : null,
-        ),
-        useProvidedUpdatedAt: behind,
-      );
-    }
+          episodes: targets,
+        );
   }
 
   /// Quality label for a download: the stream's own label, capped at the

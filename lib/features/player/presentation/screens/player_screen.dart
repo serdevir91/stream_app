@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:io';
 import '../../../../core/theme/theme_x.dart';
@@ -31,6 +30,7 @@ import '../../../../core/player/local_media_server.dart';
 import '../../../../core/player/external_player_service.dart';
 
 import '../providers/player_provider.dart';
+import '../../domain/watch_progress.dart';
 import '../../../../core/settings/app_settings.dart';
 import '../../data/repositories/watch_history_repository.dart';
 import '../widgets/playback_bridge.dart';
@@ -1133,6 +1133,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   }
 
   Future<void> _seekAfterReady(Player player, int positionMs) async {
+    try {
+      await _seekAfterReadyInner(player, positionMs);
+    } finally {
+      if (_player == player) _resumePending = false;
+    }
+  }
+
+  Future<void> _seekAfterReadyInner(Player player, int positionMs) async {
     for (int i = 0; i < 30; i++) {
       if (_isDisposed || _player != player) return;
       if (player.state.duration.inMilliseconds > 0) break;
@@ -1929,6 +1937,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     }
 
     final int resumeMs = _resumePositionMs();
+    _resumePending = false; // set again below by the engine that resumes
 
     if (isDirectLink && _externalTarget != null) {
       await _playExternally(streamUrl, resumeMs);
@@ -1959,7 +1968,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
           _vlcViewKey = GlobalKey();
           _isLoading = false;
         });
-        if (resumeMs > 0) unawaited(_resumeVlcAt(vlc, resumeMs));
+        if (resumeMs > 0) {
+          _resumePending = true;
+          unawaited(_resumeVlcAt(vlc, resumeMs));
+        }
         _startProgressAutosave();
         unawaited(_attachOnlineSubtitle(streamUrl));
       } else if (_useNativePlayer) {
@@ -1983,6 +1995,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         });
         _startProgressAutosave();
         if (resumeMs > 0) {
+          _resumePending = true;
           _seekAfterReady(player, resumeMs);
         }
         unawaited(_attachOnlineSubtitle(streamUrl));
@@ -2010,6 +2023,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
 
   /// VLC has no start offset, so seek once it knows the duration.
   Future<void> _resumeVlcAt(VlcPlayerController vlc, int positionMs) async {
+    try {
+      await _resumeVlcAtInner(vlc, positionMs);
+    } finally {
+      if (_vlcViewController == vlc) _resumePending = false;
+    }
+  }
+
+  Future<void> _resumeVlcAtInner(VlcPlayerController vlc, int positionMs) async {
     for (var i = 0; i < 40; i++) {
       if (_isDisposed || _vlcViewController != vlc) return;
       if (vlc.value.isInitialized && vlc.value.duration.inMilliseconds > 0) break;
@@ -3205,6 +3226,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   int _lastDirectPosMs = 0;
   int _lastDirectDurMs = 0;
   bool _sessionWatched = false;
+  bool _resumePending = false;
 
   /// Position and duration of the active direct engine (ExoPlayer, media_kit
   /// or VLC). The last real values are kept, so saves made after the engine
@@ -3221,45 +3243,22 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   /// when there is nothing worth saving yet. [finishing] is set when the
   /// viewer leaves for the next episode: close to the end then counts as
   /// watched (end credits are usually skipped).
-  ({int pos, int dur, bool watched})? _progressSample({
+  ProgressSample? _progressSample({
     int? embedPositionMs,
     bool finishing = false,
   }) {
-    final threshold = _settings.completionPercentage / 100.0;
-    int pos;
-    int dur;
-    bool watched;
-    if (_isDirectLink) {
-      final p = _directProgress();
-      if (p.pos <= 0) return null;
-      pos = p.pos;
-      if (p.dur > 0) {
-        dur = p.dur;
-        watched = pos >= dur * threshold;
-      } else {
-        // Unknown length (some live-style HLS): store an estimate that
-        // never claims the title is finished.
-        dur = math.max(_episodeRuntimeMs(), pos + 60000);
-        watched = false;
-      }
-    } else {
-      pos = embedPositionMs ?? _currentEmbedPositionMs;
-      if (pos < 5000) return null;
-      final realDur = _lastEmbedDurationMs ?? 0;
-      if (realDur > 0) {
-        dur = realDur;
-        pos = math.min(pos, dur);
-        watched = pos >= dur * threshold;
-      } else {
-        final runtime = _episodeRuntimeMs();
-        watched = pos >= runtime * threshold;
-        dur = math.max(runtime, pos + 1000);
-      }
-    }
-    if (finishing && !watched) {
-      watched = pos >= dur * 0.7 || dur - pos <= 5 * 60 * 1000;
-    }
-    return (pos: pos, dur: dur, watched: watched);
+    // Until the resume seek lands, media_kit and VLC report 0 s; saving then
+    // would overwrite the real position.
+    if (_isDirectLink && _resumePending) return null;
+    final direct = _isDirectLink ? _directProgress() : null;
+    return progressSample(
+      positionMs: direct?.pos ?? (embedPositionMs ?? _currentEmbedPositionMs),
+      durationMs: direct?.dur ?? (_lastEmbedDurationMs ?? 0),
+      runtimeMs: _episodeRuntimeMs(),
+      threshold: _settings.completionPercentage / 100.0,
+      isEmbed: !_isDirectLink,
+      finishing: finishing,
+    );
   }
 
   /// Writes one history row. A title marked watched stays watched for this
@@ -3267,7 +3266,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   /// details screen's checkmark is the way to unmark it). Everything that
   /// touches `ref` runs before the first await, so this also works from
   /// dispose().
-  Future<void> _writeProgress(({int pos, int dur, bool watched}) sample) async {
+  Future<void> _writeProgress(ProgressSample sample) async {
     if (!_settings.watchHistoryEnabled) return;
     final repo = _historyRepo;
     final existing = repo.getProgress(
@@ -3276,8 +3275,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       season: widget.season,
       episode: widget.episode,
     );
-    final watched =
-        sample.watched || _sessionWatched || (existing?.isWatched ?? false);
+    final watched = keepWatched(
+      sampleWatched: sample.watched,
+      sessionWatched: _sessionWatched,
+      storedWatched: existing?.isWatched ?? false,
+    );
     if (sample.watched) {
       _sessionWatched = true;
       if (!_isDisposed) _noteCompletion(true);
