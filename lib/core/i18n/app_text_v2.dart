@@ -4,6 +4,7 @@ const Map<String, Map<String, String>> v2Translations = {
   'en': {
     'series': 'Series',
     'all': 'All',
+    'preferred_mirror_desc': 'Server every title opens with; others stay in the player\'s source list',
     'mark_earlier_question': 'Mark the earlier episodes as watched too?',
     'mark_earlier_action': 'Mark all',
     'pinned_source': 'Fixed source',
@@ -59,6 +60,7 @@ const Map<String, Map<String, String>> v2Translations = {
   'tr': {
     'series': 'Dizi',
     'all': 'Tümü',
+    'preferred_mirror_desc': 'Tüm içerikler bu sunucuyla açılır; diğerleri oynatıcıdaki kaynak listesinde kalır',
     'mark_earlier_question': 'Önceki bölümler de izlendi olarak işaretlensin mi?',
     'mark_earlier_action': 'Hepsini işaretle',
     'pinned_source': 'Sabit kaynak',

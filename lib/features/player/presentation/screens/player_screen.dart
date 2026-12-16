@@ -30,6 +30,7 @@ import '../../../../core/player/local_media_server.dart';
 import '../../../../core/player/external_player_service.dart';
 
 import '../providers/player_provider.dart';
+import '../../../../core/backend/mirrors.dart';
 import '../../domain/watch_progress.dart';
 import '../../../../core/settings/app_settings.dart';
 import '../../data/repositories/watch_history_repository.dart';
@@ -2800,6 +2801,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
                 href.indexOf('cinemaos') === -1) {
               evt.preventDefault();
               evt.stopPropagation();
+              // Ad links are often invisible layers over the whole player.
+              // Blocking the click alone left the layer in place, so no tap
+              // ever reached the player. Hide it and pass the tap through.
+              try {
+                node.style.setProperty('pointer-events', 'none', 'important');
+                node.style.setProperty('display', 'none', 'important');
+                var under = document.elementFromPoint(evt.clientX, evt.clientY);
+                if (under && under !== node) { under.click(); }
+              } catch (e) {}
             }
           }
         }, true);
@@ -2852,17 +2862,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
 
     final settings = ref.read(appSettingsProvider);
     final preferredMirror = settings.preferredMirror.trim().toLowerCase();
-    if (preferredMirror.isNotEmpty && preferredMirror != 'auto') {
-      for (final stream in streams) {
-        final title = (stream['title'] ?? '').toString().toLowerCase();
-        final provider = (stream['provider'] ?? '').toString().toLowerCase();
-        final url = (stream['url'] ?? '').toString().toLowerCase();
-        if (title.contains(preferredMirror) ||
-            provider.contains(preferredMirror) ||
-            url.contains(preferredMirror)) {
-          return stream;
-        }
-      }
+    for (final stream in streams) {
+      if (streamMatchesMirror(stream, preferredMirror)) return stream;
     }
 
     final preferredSourceId = settings.preferredSourceId.trim();

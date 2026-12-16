@@ -7,6 +7,7 @@ import '../../../../core/theme/theme_x.dart';
 import '../../../../core/backend/addon_service_provider.dart';
 import '../../../../core/i18n/app_text.dart';
 import '../../../../core/settings/app_settings_provider.dart';
+import '../../../../core/backend/mirrors.dart';
 import '../../../library/presentation/providers/library_provider.dart';
 import '../../../library/presentation/providers/watched_provider.dart';
 import '../../domain/entities/media_item.dart';
@@ -590,6 +591,10 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
         pinnedId.isNotEmpty ? pinnedId : (preferredSourceId?.trim() ?? '');
     final usePreferred = preferredId.isNotEmpty &&
         (settings.autoSelectSource || pinnedId.isNotEmpty);
+    // A chosen mirror means waiting for the add-on that serves it instead of
+    // starting on whichever source answers first.
+    final mirror = settings.preferredMirror.trim().toLowerCase();
+    final wantsMirror = settings.autoSelectSource && mirror.isNotEmpty && mirror != 'auto';
 
     try {
       final streams = <Map<String, dynamic>>[];
@@ -650,7 +655,10 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
       if (addons.isNotEmpty) {
         try {
           final contentType = widget.mediaItem.type == 'tv' ? 'series' : 'movie';
-          if (settings.autoSelectSource && preferredId.isEmpty && !preferAnimeSources) {
+          if (settings.autoSelectSource &&
+              preferredId.isEmpty &&
+              !wantsMirror &&
+              !preferAnimeSources) {
             // Auto play: start on the first good source instead of waiting
             // for every addon.
             final data = await addonService.resolveFast(
@@ -685,8 +693,13 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
               }
               // Auto-play with a preferred source: go as soon as that
               // source answers instead of waiting for the slowest add-on.
-              if (usePreferred &&
-                  progress.streams.any((s) => s['addon_id']?.toString() == preferredId)) {
+              // VidBox returns all its mirrors in one answer, so a mirror
+              // match is there as soon as that add-on answers.
+              if ((usePreferred &&
+                      progress.streams.any((s) => s['addon_id']?.toString() == preferredId)) ||
+                  (!usePreferred &&
+                      wantsMirror &&
+                      progress.streams.any((s) => streamMatchesMirror(s, mirror)))) {
                 streams.addAll(progress.streams);
                 break;
               }
@@ -735,17 +748,10 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
               .where((s) => s['addon_id']?.toString() == preferredId)
               .toList();
           if (matchingStreams.isNotEmpty) {
-            if (preferredMirror.isNotEmpty && preferredMirror != 'auto') {
-              for (final stream in matchingStreams) {
-                final title = (stream['title'] ?? '').toString().toLowerCase();
-                final provider = (stream['provider'] ?? '').toString().toLowerCase();
-                final url = (stream['url'] ?? '').toString().toLowerCase();
-                if (title.contains(preferredMirror) ||
-                    provider.contains(preferredMirror) ||
-                    url.contains(preferredMirror)) {
-                  selected = stream;
-                  break;
-                }
+            for (final stream in matchingStreams) {
+              if (streamMatchesMirror(stream, preferredMirror)) {
+                selected = stream;
+                break;
               }
             }
             selected ??= matchingStreams.first;
@@ -753,14 +759,9 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
         }
 
         // 2. Check mirror preferences if auto source
-        if (selected == null && preferredMirror.isNotEmpty && preferredMirror != 'auto') {
+        if (selected == null) {
           for (final stream in prioritizedStreams) {
-            final title = (stream['title'] ?? '').toString().toLowerCase();
-            final provider = (stream['provider'] ?? '').toString().toLowerCase();
-            final url = (stream['url'] ?? '').toString().toLowerCase();
-            if (title.contains(preferredMirror) ||
-                provider.contains(preferredMirror) ||
-                url.contains(preferredMirror)) {
+            if (streamMatchesMirror(stream, preferredMirror)) {
               selected = stream;
               break;
             }

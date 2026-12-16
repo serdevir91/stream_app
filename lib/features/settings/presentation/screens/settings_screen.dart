@@ -21,6 +21,7 @@ import '../../../anime/presentation/screens/anime_extensions_screen.dart';
 import '../../../sources/presentation/providers/sources_provider.dart';
 import '../../../../core/player/external_player_service.dart';
 import '../../../../core/widgets/ui_kit.dart';
+import '../../../../core/backend/mirrors.dart';
 import 'home_categories_manager_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -733,13 +734,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _choiceTile<String>(
             icon: Icons.dns_rounded,
             title: text.t('preferred_mirror'),
-            value: _preferredMirror,
-            options: const [
-              ('auto', 'Auto'),
-              ('vidx', 'Vidx'),
-              ('cargo', 'Cargo'),
-              ('cabin', 'Cabin'),
-              ('gale', 'Gale'),
+            subtitle: text.t('preferred_mirror_desc'),
+            value: vidBoxMirrors.contains(_preferredMirror) ? _preferredMirror : 'auto',
+            options: [
+              ('auto', text.t('pinned_source_auto')),
+              for (final m in vidBoxMirrors) (m, 'VidBox - ${mirrorLabel(m)}'),
             ],
             onChanged: (v) => _apply(() => _preferredMirror = v),
           ),
