@@ -34,6 +34,13 @@ GitHub Releases (not on Play). Repo: `serdevir91/stream_app`.
   fit, quality sheet). Embeds still use the old overlay in `player_screen.dart`.
 - Quality: `AppSettings.preferredQuality` (`auto`/2160/1080/720/480) feeds
   `SourceRanking.rank(targetHeight:)` and caps download quality.
+- Fixed source: `AppSettings.preferredSourceId` (Settings > Sources > Fixed source) wins
+  over the history source and plays without waiting for other add-ons, even with
+  auto-pick off; falls back to the normal pick when it returns nothing.
+- Watch tracking: `player_screen.dart` `_progressSample` / `_writeProgress` is the one save
+  path (all engines). Saves every 15 s, on pause, on background, on mirror switch and
+  before the next episode (counted watched near the end). Watched stays sticky while
+  rewatching; the details checkmark is the only way to unmark.
 - Watch providers with `select(...)`; a full `ref.watch(appSettingsProvider)` rebuilds on
   every settings change.
 
