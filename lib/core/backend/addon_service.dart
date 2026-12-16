@@ -97,7 +97,6 @@ class AddonService {
       () => PStreamAddon(),
       () => VidSrcCcAddon(),
       () => StreamImdbAddon(),
-      () => DemoDirectAddon(),
       () => AnimeEmbedAddon(),
     ]) {
       final addon = factory();
