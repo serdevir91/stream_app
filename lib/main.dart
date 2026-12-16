@@ -58,7 +58,8 @@ void main() async {
     tmdbAccessToken: appSettings.tmdbAccessToken,
   )..preferredLanguage = appSettings.appLanguage == 'en'
         ? appSettings.subtitleLanguage
-        : appSettings.appLanguage;
+        : appSettings.appLanguage
+    ..preferredHeight = appSettings.preferredHeight;
   await addonService.init();
   initAddonService(addonService);
 
@@ -94,16 +95,24 @@ class MyApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(appSettingsProvider);
-    final theme = AppTheme.forMode(settings.themeMode);
+    final mode = ref.watch(appSettingsProvider.select((s) => s.themeMode));
+    // Source ranking follows the quality setting without a restart.
+    ref.listen(appSettingsProvider.select((s) => s.preferredHeight), (_, h) {
+      ref.read(addonServiceProvider).preferredHeight = h;
+    });
+    final followSystem = mode == 'system';
 
     return MaterialApp(
       title: 'Stream App',
       navigatorObservers: [_baselineObserver],
       debugShowCheckedModeBanner: false,
-      theme: theme,
+      theme: AppTheme.forMode(followSystem ? 'light' : mode),
+      darkTheme: AppTheme.forMode(mode == 'amoled' ? 'amoled' : 'dark'),
+      themeMode: followSystem
+          ? ThemeMode.system
+          : (mode == 'light' ? ThemeMode.light : ThemeMode.dark),
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: AppTheme.overlayStyle(theme.brightness),
+        value: AppTheme.overlayStyle(Theme.of(context).brightness),
         child: child ?? const SizedBox.shrink(),
       ),
       home: const HomeScreen(),

@@ -133,18 +133,12 @@ class SourceRanking {
     required AddonReliability reliability,
     required int addonOrder,
     String language = 'en',
+    int? targetHeight,
   }) {
     var score = 0.0;
 
     final height = resolutionOf(stream);
-    score += switch (height) {
-      null => 14,
-      >= 2160 => 26, // 4K often stutters on phones; 1080p is the sweet spot.
-      >= 1080 => 30,
-      >= 720 => 22,
-      >= 480 => 10,
-      _ => 4,
-    };
+    score += qualityScore(height, targetHeight);
 
     final direct = stream['is_direct_link'] != false;
     final url = (stream['url'] ?? '').toString();
@@ -167,12 +161,44 @@ class SourceRanking {
     return score;
   }
 
+  static const List<int> _ladder = [2160, 1440, 1080, 720, 576, 480, 360];
+
+  static int _step(int height) {
+    for (var i = 0; i < _ladder.length; i++) {
+      if (height >= _ladder[i]) return i;
+    }
+    return _ladder.length;
+  }
+
+  /// Points for a stream of [height] when the user prefers [target]
+  /// (null = automatic, where 1080p is the sweet spot). A source at the
+  /// preferred quality wins; above it loses more than below it, because a
+  /// lower preference usually means a slow connection or a data cap.
+  static double qualityScore(int? height, int? target) {
+    if (target == null) {
+      return switch (height) {
+        null => 14,
+        >= 2160 => 26, // 4K often stutters on phones; 1080p is the sweet spot.
+        >= 1080 => 30,
+        >= 720 => 22,
+        >= 480 => 10,
+        _ => 4,
+      };
+    }
+    if (height == null) return 14;
+    final diff = _step(height) - _step(target);
+    if (diff == 0) return 34;
+    if (diff > 0) return (34 - diff * 8).clamp(2, 34).toDouble(); // lower
+    return (34 + diff * 12).clamp(0, 34).toDouble(); // higher than wanted
+  }
+
   /// Sorted copy of [streams], best first. Stable for equal scores.
   static List<Map<String, dynamic>> rank(
     List<Map<String, dynamic>> streams, {
     required AddonReliability Function(String addonId) reliabilityOf,
     required int Function(String addonId) orderOf,
     String language = 'en',
+    int? targetHeight,
   }) {
     final scored = <(int, double, Map<String, dynamic>)>[];
     for (var i = 0; i < streams.length; i++) {
@@ -180,7 +206,13 @@ class SourceRanking {
       final id = (s['addon_id'] ?? '').toString();
       scored.add((
         i,
-        score(s, reliability: reliabilityOf(id), addonOrder: orderOf(id), language: language),
+        score(
+          s,
+          reliability: reliabilityOf(id),
+          addonOrder: orderOf(id),
+          language: language,
+          targetHeight: targetHeight,
+        ),
         s,
       ));
     }

@@ -155,12 +155,12 @@ final watchedProvider = NotifierProvider<WatchedNotifier, List<MediaItem>>(
 
 final sortedWatchedProvider = Provider<List<MediaItem>>((ref) {
   final items = ref.watch(watchedProvider);
-  final settings = ref.watch(appSettingsProvider);
+  final librarySort = ref.watch(appSettingsProvider.select((s) => s.librarySort));
   final watchedRepo = ref.watch(watchedRepositoryProvider);
 
   final sorted = List<MediaItem>.from(items);
   sorted.sort((a, b) {
-    switch (settings.librarySort) {
+    switch (librarySort) {
       case 'added':
         final aTime = watchedRepo.getUpdatedAtMs(a.id) ?? 0;
         final bTime = watchedRepo.getUpdatedAtMs(b.id) ?? 0;

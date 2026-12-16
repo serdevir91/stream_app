@@ -19,28 +19,37 @@ final dioProvider = Provider<Dio>((ref) => _sharedDio);
 
 final searchRepositoryProvider = Provider<SearchRepository>((ref) {
   final dio = ref.watch(dioProvider);
-  final settings = ref.watch(appSettingsProvider);
-  final tmdbLanguage = settings.appLanguage == 'en' ? 'en-US' : 'tr-TR';
+  // Only token and language change what TMDB returns. Watching all settings
+  // rebuilt this repository, and refetched every home row, on any save.
+  final token = ref.watch(appSettingsProvider.select((s) => s.tmdbAccessToken));
+  final language = ref.watch(appSettingsProvider.select((s) => s.appLanguage));
+  final tmdbLanguage = language == 'en' ? 'en-US' : 'tr-TR';
   return SearchRepository(
     dio,
-    tmdbAccessToken: settings.tmdbAccessToken,
+    tmdbAccessToken: token,
     tmdbLanguage: tmdbLanguage,
   );
+});
+
+/// Raw TMDB details. Kept apart from the watched filter below so a change in
+/// watch history does not refetch and re-decode the whole details payload.
+final _mediaDetailsRawProvider =
+    FutureProvider.family<MediaDetailsInfo?, String>((ref, mediaKey) async {
+  final repo = ref.watch(searchRepositoryProvider);
+  final parts = mediaKey.split(':');
+  if (parts.length < 2) {
+    return null;
+  }
+  final mediaType = parts.first;
+  final mediaId = parts.sublist(1).join(':');
+  return repo.getMediaDetails(mediaId, mediaType);
 });
 
 final mediaDetailsProvider = FutureProvider.family<MediaDetailsInfo?, String>((
   ref,
   mediaKey,
 ) async {
-  final repo = ref.watch(searchRepositoryProvider);
-  final parts = mediaKey.split(':');
-  if (parts.length < 2) {
-    return null;
-  }
-
-  final mediaType = parts.first;
-  final mediaId = parts.sublist(1).join(':');
-  final details = await repo.getMediaDetails(mediaId, mediaType);
+  final details = await ref.watch(_mediaDetailsRawProvider(mediaKey).future);
   if (details == null) return null;
 
   // Reactively rebuild when watched lists change
@@ -132,7 +141,9 @@ final mixedRecommendationsProvider = FutureProvider<List<MediaItem>>((
   ref,
 ) async {
   final repo = ref.watch(searchRepositoryProvider);
-  final token = ref.watch(appSettingsProvider).tmdbAccessToken.trim();
+  final token = ref
+      .watch(appSettingsProvider.select((s) => s.tmdbAccessToken))
+      .trim();
 
   // Watch history and manually watched changes to reactively update recommendations
   ref.watch(watchHistoryChangesProvider);

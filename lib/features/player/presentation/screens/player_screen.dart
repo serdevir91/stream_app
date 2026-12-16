@@ -30,6 +30,8 @@ import '../../../../core/player/local_media_server.dart';
 import '../../../../core/player/external_player_service.dart';
 
 import '../providers/player_provider.dart';
+import '../widgets/playback_bridge.dart';
+import '../widgets/player_controls.dart';
 import '../../../search/presentation/providers/search_provider.dart';
 import '../../domain/entities/watch_history.dart';
 import '../../../../core/settings/app_settings_provider.dart';
@@ -128,10 +130,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   bool _nativeSubtitlesEnabled = true;
   bool _embedSubtitlesEnabled = true;
   SubtitleDocument _parsedCaptions = SubtitleDocument.empty;
-  String _directCaptionText = '';
+  // Captions live in notifiers so a cue change repaints only the caption,
+  // not the whole player (video surface included).
+  final ValueNotifier<String> _directCaption = ValueNotifier('');
+  set _directCaptionText(String v) => _directCaption.value = v;
   Timer? _directSubtitleTimer;
   SubtitleDocument _embedCaptions = SubtitleDocument.empty;
-  String _embedCaptionText = '';
+  final ValueNotifier<String> _embedCaption = ValueNotifier('');
+  set _embedCaptionText(String v) => _embedCaption.value = v;
   Timer? _embedSubtitleTimer;
   bool _embedSubtitleTickRunning = false;
   double _subtitleDelaySeconds = 0.0;
@@ -146,6 +152,45 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     scale: _subtitleScaleOverride ?? _subtitleScale,
   );
   List<Map<String, dynamic>> _availableStreams = const [];
+  // Bumped when a native init is superseded, so a late initialize() result
+  // is dropped instead of replacing the current source.
+  int _nativeInitGen = 0;
+
+  // One control surface over whichever direct engine is active.
+  PlaybackBridge? _bridge;
+  Object? _bridgeEngine;
+  BoxFit _videoFit = BoxFit.contain;
+
+  /// Bridge for the active direct engine, rebuilt when the engine changes.
+  PlaybackBridge? _currentBridge() {
+    Object? engine;
+    if (_player != null) {
+      engine = _player;
+    } else if (_nativeController != null &&
+        _nativeController!.value.isInitialized) {
+      engine = _nativeController;
+    } else if (_vlcViewController != null) {
+      engine = _vlcViewController;
+    }
+    if (identical(engine, _bridgeEngine)) return _bridge;
+    final old = _bridge;
+    _bridgeEngine = engine;
+    _bridge = switch (engine) {
+      Player p => PlaybackBridge.mediaKit(p),
+      vp.VideoPlayerController c => PlaybackBridge.native(c),
+      VlcPlayerController c => PlaybackBridge.vlc(c),
+      _ => null,
+    };
+    if (old != null) {
+      // The old bridge's listeners may still be attached in this frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        try {
+          old.dispose();
+        } catch (_) {}
+      });
+    }
+    return _bridge;
+  }
   String? _currentMirrorName;
 
   String get _selectedVideoPlayer {
@@ -163,6 +208,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   bool get _useNativePlayer => _selectedVideoPlayer == 'native';
   bool get _useVlcPlayer => _selectedVideoPlayer == 'vlc';
   bool get _forceWebView => _selectedVideoPlayer == 'webview';
+
+  static bool _looksLikeHls(String url) {
+    final lower = url.toLowerCase();
+    return lower.contains('m3u8') || lower.contains('/hls');
+  }
 
   /// Package of the external player to use, [ExternalPlayerService.askValue]
   /// for the system chooser, or null to play in-app. `preferredPlayer`
@@ -386,12 +436,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         _videoController = controller;
         _isLoading = false;
       });
-      player.open(Media(url, httpHeaders: _headersForStream(url)), play: true);
+      player.open(
+        Media(
+          url,
+          httpHeaders: _headersForStream(url),
+          start: _savedPositionMs > 0
+              ? Duration(milliseconds: _savedPositionMs)
+              : null,
+        ),
+        play: true,
+      );
       _ensureDirectPlaybackStarts(player);
       _startProgressAutosave();
-      if (_savedPositionMs > 0) {
-        _seekAfterReady(player, _savedPositionMs);
-      }
       unawaited(_attachOnlineSubtitle(url));
     }
   }
@@ -401,28 +457,39 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     int seekMs = 0,
     Map<String, String>? headers,
   }) async {
+    final gen = ++_nativeInitGen;
     final prevNative = _nativeController;
     _nativeController = null;
     if (prevNative != null) {
-      try {
-        await prevNative.dispose();
-      } catch (_) {}
+      // Not awaited: releasing the old decoder should not delay the new one.
+      unawaited(prevNative.dispose().catchError((_) {}));
     }
 
     final uri = Uri.parse(url);
     final ctrl = vp.VideoPlayerController.networkUrl(
       uri,
       httpHeaders: headers ?? const {},
+      // Proxy and resolver URLs often hide the .m3u8 extension; without the
+      // hint ExoPlayer probes the stream as progressive and stalls.
+      formatHint: _looksLikeHls(url) ? vp.VideoFormat.hls : null,
     );
     try {
-      await ctrl.initialize();
-      if (_isDisposed) {
+      // A dead source used to hang here forever; time out and fall back.
+      await ctrl.initialize().timeout(const Duration(seconds: 12));
+      if (_isDisposed || gen != _nativeInitGen) {
+        // Superseded by another source while initializing.
         ctrl.dispose();
         return;
       }
-      await ctrl.play();
+      // Seek first, then play, so the stream buffers once at the resume
+      // point instead of at 0 and again after the seek.
       if (seekMs > 0) {
         await ctrl.seekTo(Duration(milliseconds: seekMs));
+      }
+      await ctrl.play();
+      if (_isDisposed || gen != _nativeInitGen) {
+        ctrl.dispose();
+        return;
       }
       setState(() {
         _nativeController = ctrl;
@@ -432,6 +499,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     } catch (e) {
       debugPrint('Native player init failed: $e');
       ctrl.dispose();
+      if (_isDisposed || gen != _nativeInitGen) return;
       // Fallback to media_kit
       final player = Player();
       final controller = VideoController(player);
@@ -689,11 +757,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       final nextText = _nativeSubtitlesEnabled
           ? _captionTextAt(sample.position)
           : '';
-      if (mounted && nextText != _directCaptionText) {
-        setState(() {
-          _directCaptionText = nextText;
-        });
-      }
+      if (mounted) _directCaptionText = nextText;
     });
   }
 
@@ -783,7 +847,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   void _startEmbedSubtitleTimer() {
     _embedSubtitleTimer?.cancel();
     if (_embedCaptions.isEmpty) return;
-    _embedSubtitleTimer = Timer.periodic(const Duration(milliseconds: 150), (
+    _embedSubtitleTimer = Timer.periodic(const Duration(milliseconds: 250), (
       _,
     ) {
       if (_embedSubtitleTickRunning || _isDisposed || _isDirectLink) {
@@ -798,21 +862,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   Future<void> _updateEmbedSubtitleText() async {
     try {
       if (_embedCaptions.isEmpty || !_embedSubtitlesEnabled) {
-        if (mounted && _embedCaptionText.isNotEmpty) {
-          setState(() {
-            _embedCaptionText = '';
-          });
-        }
+        if (mounted) _embedCaptionText = '';
         return;
       }
       final positionMs = await _getEmbedVideoPositionMs();
       final position = Duration(milliseconds: positionMs);
       final nextText = _captionTextAt(position);
-      if (mounted && nextText != _embedCaptionText) {
-        setState(() {
-          _embedCaptionText = nextText;
-        });
-      }
+      if (mounted) _embedCaptionText = nextText;
     } catch (_) {
       // Position polling can fail during WebView navigations; the next tick retries.
     } finally {
@@ -1060,6 +1116,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       await Future<void>.delayed(const Duration(milliseconds: 200));
     }
     if (_isDisposed || _player != player) return;
+    // Media(start:) usually lands on the resume point already; seeking
+    // again would throw away the buffer and load it a second time.
+    if ((player.state.position.inMilliseconds - positionMs).abs() < 5000) {
+      return;
+    }
     try {
       await player.seek(Duration(milliseconds: positionMs));
       await player.play();
@@ -1101,6 +1162,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   }
 
   void _stopAllPlayback() {
+    _nativeInitGen++;
     _embedSubtitleTimer?.cancel();
     try {
       _player?.pause();
@@ -1149,6 +1211,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         );
         if (_availableStreams.isEmpty) {
           unawaited(_backgroundFetchAvailableStreams());
+        } else {
+          // A dead first source used to spin forever on this path; move on
+          // to the next ranked source like the in-player resolve does.
+          final initial = _availableStreams
+              .where((s) => s['url']?.toString() == widget.initialStreamUrl)
+              .firstOrNull;
+          _startDirectLinkFallbackIfNeeded(
+            streams: _availableStreams,
+            selectedStream: initial ??
+                {
+                  'url': widget.initialStreamUrl,
+                  'is_direct_link': widget.initialIsDirectLink,
+                },
+          );
         }
       } else {
         _fetchStreamAndInitialize();
@@ -1568,8 +1644,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
 
   void _armControlsAutoHide() {
     _overlayControlsTimer?.cancel();
-    _overlayControlsTimer = Timer(const Duration(seconds: 5), () {
+    _overlayControlsTimer = Timer(const Duration(seconds: 4), () {
       if (!mounted) {
+        return;
+      }
+      // Keep the controls up while paused.
+      final b = _bridge;
+      if (b != null && _isDirectLink && !b.state.value.playing) {
+        _armControlsAutoHide();
         return;
       }
       setState(() {
@@ -1805,16 +1887,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     _directAutoplayAttempt += 1;
     final previousNative = _nativeController;
     _nativeController = null;
+    _nativeInitGen++;
     if (previousNative != null) {
-      try {
-        await previousNative.dispose();
-      } catch (_) {}
+      unawaited(previousNative.dispose().catchError((_) {}));
     }
     if (previousVlc != null) {
-      try {
-        await previousVlc.stop();
-        await previousVlc.dispose();
-      } catch (_) {}
+      unawaited(() async {
+        try {
+          await previousVlc.stop();
+          await previousVlc.dispose();
+        } catch (_) {}
+      }());
     }
     if (previousPlayer != null) {
       unawaited(previousPlayer.dispose());
@@ -2353,6 +2436,21 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
               setState(() {
                 _loadingStatusKey = 'loading_embed_source';
               });
+            },
+            onProgress: (progress) {
+              // Show the page once it is mostly there instead of waiting
+              // for every ad and tracker to finish.
+              if (progress < 70 ||
+                  _isDisposed ||
+                  !mounted ||
+                  attemptId != _embedLoadAttempt ||
+                  !_isLoading) {
+                return;
+              }
+              if (!_embedWatchStopwatch.isRunning) {
+                _embedWatchStopwatch.start();
+              }
+              setState(() => _isLoading = false);
             },
             onPageFinished: (_) {
               if (_isDisposed || !mounted || attemptId != _embedLoadAttempt) {
@@ -2932,16 +3030,21 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     final fallback = next;
 
     final attempt = ++_directFallbackAttempt;
-    Future<void>.delayed(const Duration(seconds: 6), () async {
+    Future<void>.delayed(const Duration(seconds: 8), () async {
       if (_isDisposed || !mounted || attempt != _directFallbackAttempt) {
         return;
       }
-      if (!_isDirectLink || (_player == null && _nativeController == null)) {
+      if (!_isDirectLink || _externalResult != null) {
         return;
       }
 
+      // No engine yet means the native player is still initializing (or
+      // failed): not started.
       bool hasStartedPlayback = false;
-      if (_nativeController != null) {
+      if (_vlcViewController != null) {
+        final val = _vlcViewController!.value;
+        hasStartedPlayback = val.isPlaying || val.position.inMilliseconds > 0;
+      } else if (_nativeController != null) {
         final val = _nativeController!.value;
         hasStartedPlayback = val.isPlaying || val.position.inMilliseconds > 0;
       } else if (_player != null) {
@@ -3361,6 +3464,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     );
     WakelockPlus.disable();
     _restoreSystemUiMode();
+    _bridge?.dispose();
+    _bridge = null;
+    _directCaption.dispose();
+    _embedCaption.dispose();
     super.dispose();
   }
 
@@ -3504,12 +3611,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
             ),
           )
         : _nativeController != null && _nativeController!.value.isInitialized
-        ? AspectRatio(
-            aspectRatio: _nativeController!.value.aspectRatio,
-            child: vp.VideoPlayer(_nativeController!),
-          )
+        ? _fittedNativeVideo(_nativeController!)
         : _videoController != null
-        ? Video(controller: _videoController!, controls: NoVideoControls)
+        ? Video(
+            controller: _videoController!,
+            controls: NoVideoControls,
+            fit: _videoFit,
+            // The overlay draws captions; mpv's own stay off.
+            subtitleViewConfiguration:
+                const SubtitleViewConfiguration(visible: false),
+          )
         : const SizedBox();
     final shouldBlockPlaybackSurfacePointer =
         _showOverlayControls &&
@@ -3520,6 +3631,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         ? AbsorbPointer(absorbing: true, child: content)
         : content;
 
+    final directBridge = _isDirectLink ? _currentBridge() : null;
     return PopScope(
       canPop: true,
       onPopInvokedWithResult: (didPop, result) {
@@ -3529,7 +3641,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: _isDirectLink
+        body: _isDirectLink && directBridge == null
             ? GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _toggleOverlayControls,
@@ -3540,22 +3652,76 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     );
   }
 
+  Widget _fittedNativeVideo(vp.VideoPlayerController c) {
+    final size = c.value.size;
+    if (size.width <= 0 || size.height <= 0) {
+      return AspectRatio(
+        aspectRatio: c.value.aspectRatio,
+        child: vp.VideoPlayer(c),
+      );
+    }
+    return SizedBox.expand(
+      child: FittedBox(
+        fit: _videoFit,
+        clipBehavior: Clip.hardEdge,
+        child: SizedBox(
+          width: size.width,
+          height: size.height,
+          child: vp.VideoPlayer(c),
+        ),
+      ),
+    );
+  }
+
   Widget _buildPlayerStack(Widget renderedContent) {
     final text = ref.watch(appTextProvider);
+    final bridge = _isDirectLink ? _currentBridge() : null;
+    final useNewControls = bridge != null &&
+        !_isLoading &&
+        _errorMessageKey == null &&
+        _externalResult == null;
     return Stack(
       children: [
         Positioned.fill(child: Center(child: renderedContent)),
         if ((_player != null ||
                 _vlcViewController != null ||
                 _nativeController != null) &&
-            _nativeSubtitlesEnabled &&
-            _directCaptionText.isNotEmpty)
-          _buildDirectClosedCaption(),
-        if (!_isDirectLink &&
-            _embedSubtitlesEnabled &&
-            _embedCaptionText.isNotEmpty)
-          _buildEmbedClosedCaption(),
-        if (_showOverlayControls) ...[
+            _nativeSubtitlesEnabled)
+          _buildCaption(_directCaption),
+        if (!_isDirectLink && _embedSubtitlesEnabled)
+          _buildCaption(_embedCaption),
+        if (useNewControls)
+          Positioned.fill(
+            child: PlayerControls(
+              bridge: bridge,
+              text: text,
+              title: widget.title,
+              subtitle: _isTvPlayback
+                  ? 'S${widget.season} · E${widget.episode}'
+                  : null,
+              sourceLabel: _currentMirrorName?.replaceAll('VidBox - ', ''),
+              visible: _showOverlayControls,
+              onToggleVisible: _toggleOverlayControls,
+              onInteraction: _armControlsAutoHide,
+              onBack: () {
+                _stopAllPlayback();
+                Navigator.of(context).maybePop();
+              },
+              fit: _videoFit,
+              onFitChanged: (f) => setState(() => _videoFit = f),
+              onSources: _showMirrorSelectorSheet,
+              onSubtitles: _showSubtitleSelector,
+              onExternal: ExternalPlayerService.isSupported
+                  ? () => unawaited(_pickExternalPlayer())
+                  : null,
+              onRotate: (defaultTargetPlatform == TargetPlatform.android ||
+                      defaultTargetPlatform == TargetPlatform.iOS)
+                  ? _toggleOrientation
+                  : null,
+              onNext: _isTvPlayback ? () => unawaited(_goNextEpisode()) : null,
+            ),
+          )
+        else if (_showOverlayControls) ...[
           Positioned(
             top: 0,
             left: 0,
@@ -3766,69 +3932,58 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     );
   }
 
-  Widget _buildDirectClosedCaption() {
-    if (_directCaptionText.isEmpty || !_nativeSubtitlesEnabled) {
-      return const SizedBox.shrink();
-    }
+  Widget _buildCaption(ValueListenable<String> caption) {
+    final size = MediaQuery.sizeOf(context);
+    final fontSize = (size.shortestSide / 20).clamp(16.0, 30.0);
     return Positioned(
       left: 24,
       right: 24,
-      bottom: _showOverlayControls ? 112 : 32,
+      bottom: _showOverlayControls ? 112 : 28,
       child: IgnorePointer(
-        child: Center(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.72),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Text(
-                _directCaptionText,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  height: 1.25,
+        child: ValueListenableBuilder<String>(
+          valueListenable: caption,
+          builder: (context, value, _) {
+            if (value.isEmpty) return const SizedBox.shrink();
+            return Center(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.62),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  child: Text(
+                    value,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: fontSize,
+                      fontWeight: FontWeight.w600,
+                      height: 1.25,
+                      shadows: const [Shadow(blurRadius: 3, color: Colors.black)],
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildEmbedClosedCaption() {
-    return Positioned(
-      left: 24,
-      right: 24,
-      bottom: _showOverlayControls ? 112 : 32,
-      child: IgnorePointer(
-        child: Center(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.72),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Text(
-                _embedCaptionText,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  height: 1.25,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+  Future<void> _goNextEpisode() async {
+    if (_effectiveNextEpisodeNumber == null) {
+      await _resolveNextTargetIfNeeded();
+    }
+    if (!mounted) return;
+    if (_effectiveNextEpisodeNumber == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ref.read(appTextProvider).t('no_next_episode'))),
+      );
+      return;
+    }
+    _playNextEpisode();
   }
 
   void _playNextEpisode() {
@@ -4922,19 +5077,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       return const Center(child: CircularProgressIndicator());
     }
 
-    return Padding(
-      padding: const EdgeInsets.all(8.0),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: WebViewWidget(
-          controller: _embedWebViewController!,
-          gestureRecognizers: {
-            Factory<OneSequenceGestureRecognizer>(
-              () => EagerGestureRecognizer(),
-            ),
-          },
+    // No clip around the platform view: a rounded clip forces extra
+    // compositing on every video frame.
+    return WebViewWidget(
+      controller: _embedWebViewController!,
+      gestureRecognizers: {
+        Factory<OneSequenceGestureRecognizer>(
+          () => EagerGestureRecognizer(),
         ),
-      ),
+      },
     );
   }
 }

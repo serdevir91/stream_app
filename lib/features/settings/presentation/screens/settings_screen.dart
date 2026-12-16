@@ -20,6 +20,8 @@ import '../../../anime/data/providers/anime_extensions_provider.dart';
 import '../../../anime/presentation/screens/anime_extensions_screen.dart';
 import '../../../sources/presentation/providers/sources_provider.dart';
 import '../../../../core/player/external_player_service.dart';
+import '../../../../core/widgets/ui_kit.dart';
+import 'home_categories_manager_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -50,6 +52,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _watchHistoryEnabled = true;
   bool _newEpisodeNotificationsEnabled = true;
   int _completionPercentage = 90;
+  String _preferredQuality = 'auto';
+  // Last saved token, to tell whether a save needs the token snackbar.
+  String _savedToken = '';
 
   bool _initialized = false;
   bool _isSaving = false;
@@ -117,6 +122,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _watchHistoryEnabled = settings.watchHistoryEnabled;
     _newEpisodeNotificationsEnabled = settings.newEpisodeNotificationsEnabled;
     _completionPercentage = settings.completionPercentage;
+    _preferredQuality = settings.preferredQuality;
+    _savedToken = settings.tmdbAccessToken.trim();
 
     _tmdbTokenController = TextEditingController(text: settings.tmdbAccessToken);
     _wyzieApiKeyController = TextEditingController(text: settings.wyzieApiKey);
@@ -149,8 +156,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       watchHistoryEnabled: _watchHistoryEnabled,
       newEpisodeNotificationsEnabled: _newEpisodeNotificationsEnabled,
       completionPercentage: _completionPercentage,
+      preferredQuality: _preferredQuality,
     );
 
+    // Settings apply as soon as they change. Only a token change talks to
+    // the backend and deserves a message; other saves stay quiet.
+    final tokenChanged = next.tmdbAccessToken.trim() != _savedToken;
+    if (!tokenChanged) {
+      await notifier.patch((_) => next);
+      if (mounted) setState(() => _isSaving = false);
+      return;
+    }
+    _savedToken = next.tmdbAccessToken.trim();
     final syncStatus = await notifier.saveSettings(next);
     if (!mounted) return;
 
@@ -415,556 +432,424 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
+  /// Bottom sheet with one choice per row; returns the picked value.
+  Future<T?> _pick<T>({
+    required String title,
+    required T current,
+    required List<(T, String)> options,
+  }) {
+    return showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      builder: (c) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * 0.7),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final (value, label) in options)
+                      ListTile(
+                        title: Text(label),
+                        leading: Icon(
+                          value == current
+                              ? Icons.radio_button_checked_rounded
+                              : Icons.radio_button_off_rounded,
+                          color: value == current ? context.cs.primary : context.fgFaint,
+                        ),
+                        onTap: () => Navigator.pop(c, value),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _choiceTile<T>({
+    required IconData icon,
+    required String title,
+    required T value,
+    required List<(T, String)> options,
+    required ValueChanged<T> onChanged,
+    String? subtitle,
+  }) {
+    final label = options.where((o) => o.$1 == value).map((o) => o.$2).firstOrNull ?? '$value';
+    return ListTile(
+      leading: Icon(icon, color: context.fgMuted),
+      title: Text(title),
+      subtitle: subtitle == null ? null : Text(subtitle, style: TextStyle(color: context.fgFaint, fontSize: 12)),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 150),
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: context.cs.primary, fontWeight: FontWeight.w600, fontSize: 13),
+            ),
+          ),
+          Icon(Icons.chevron_right_rounded, color: context.fgFaint),
+        ],
+      ),
+      onTap: () async {
+        final picked = await _pick<T>(title: title, current: value, options: options);
+        if (picked != null && picked != value) onChanged(picked);
+      },
+    );
+  }
+
+  Widget _switchTile({
+    required IconData icon,
+    required String title,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+    String? subtitle,
+  }) {
+    return SwitchListTile(
+      secondary: Icon(icon, color: context.fgMuted),
+      title: Text(title),
+      subtitle: subtitle == null ? null : Text(subtitle, style: TextStyle(color: context.fgFaint, fontSize: 12)),
+      value: value,
+      onChanged: onChanged,
+    );
+  }
+
+  Widget _navTile({
+    required IconData icon,
+    required String title,
+    String? subtitle,
+    Widget? trailing,
+    VoidCallback? onTap,
+    Color? iconColor,
+    Color? subtitleColor,
+  }) {
+    return ListTile(
+      leading: Icon(icon, color: iconColor ?? context.fgMuted),
+      title: Text(title),
+      subtitle: subtitle == null
+          ? null
+          : Text(subtitle, style: TextStyle(color: subtitleColor ?? context.fgFaint, fontSize: 12)),
+      trailing: trailing ?? Icon(Icons.chevron_right_rounded, color: context.fgFaint),
+      onTap: onTap,
+    );
+  }
+
+  void _apply(VoidCallback change) {
+    setState(change);
+    _saveSettings();
+  }
+
+  Widget _busy() => const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2));
+
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(appSettingsProvider);
     final text = ref.watch(appTextProvider);
     final animeExtensions = ref.watch(animeExtensionsProvider);
     _ensureInitialized(settings);
+    final hasToken = _tmdbTokenController.text.trim().isNotEmpty;
 
-    return Scaffold(
-      backgroundColor: context.bg,
-      appBar: AppBar(
-        backgroundColor: context.bg,
-        elevation: 0,
-        title: Text(
-          text.t('settings'),
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8.0),
-            child: FilledButton.tonalIcon(
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.deepPurpleAccent.withValues(alpha: 0.2),
-                foregroundColor: Colors.deepPurpleAccent,
-              ),
-              onPressed: _isSaving ? null : _saveSettings,
-              icon: _isSaving
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.deepPurpleAccent),
-                    )
-                  : const Icon(Icons.check_rounded, size: 18),
-              label: Text(text.t('save')),
-            ),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 36),
-        children: [
-          // -----------------------------------------------------------
-          // Section 1: Appearance & Localization
-          // -----------------------------------------------------------
-          _buildSectionHeader(
-            icon: Icons.palette_rounded,
-            title: text.languageCode == 'tr' ? 'Görünüm & Dil' : 'Appearance & Language',
-            color: Colors.deepPurpleAccent,
-          ),
-          _buildCard(
-            children: [
-              // Theme Mode (Light, Dark, AMOLED Pure Black per workspace rules)
-              ListTile(
-                leading: Icon(Icons.brightness_medium_rounded, color: context.fgMuted),
-                title: Text(text.t('theme_mode'), style: TextStyle(color: context.fg, fontSize: 14)),
-                subtitle: Text(
-                  _themeMode == 'amoled'
-                      ? text.t('theme_amoled')
-                      : (_themeMode == 'light' ? text.t('theme_light') : text.t('theme_dark')),
-                  style: TextStyle(color: context.fgFaint, fontSize: 12),
-                ),
-                trailing: DropdownButton<String>(
-                  value: _themeMode,
-                  dropdownColor: context.card,
-                  underline: const SizedBox.shrink(),
-                  items: [
-                    DropdownMenuItem(value: 'dark', child: Text(text.t('theme_dark'))),
-                    DropdownMenuItem(value: 'light', child: Text(text.t('theme_light'))),
-                    DropdownMenuItem(value: 'amoled', child: Text(text.t('theme_amoled'))),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) {
-                      setState(() => _themeMode = val);
-                      _saveSettings();
-                    }
-                  },
-                ),
-              ),
-              Divider(color: context.line, height: 1),
+    String qualityLabel(String q) => q == 'auto' ? text.t('quality_auto') : (q == '2160' ? '4K (2160p)' : '${q}p');
 
-              // App Language
-              ListTile(
-                leading: Icon(Icons.language_rounded, color: context.fgMuted),
-                title: Text(text.t('app_language'), style: TextStyle(color: context.fg, fontSize: 14)),
-                subtitle: Text(
-                  _appLanguage == 'tr' ? 'Türkçe' : (_appLanguage == 'ar' ? 'العربية' : (_appLanguage == 'fa' ? 'فارسی' : 'English')),
-                  style: TextStyle(color: context.fgFaint, fontSize: 12),
-                ),
-                trailing: DropdownButton<String>(
-                  value: _appLanguage,
-                  dropdownColor: context.card,
-                  underline: const SizedBox.shrink(),
-                  items: const [
-                    DropdownMenuItem(value: 'en', child: Text('English')),
-                    DropdownMenuItem(value: 'tr', child: Text('Türkçe')),
-                    DropdownMenuItem(value: 'ar', child: Text('العربية')),
-                    DropdownMenuItem(value: 'fa', child: Text('فارسی')),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) {
-                      setState(() => _appLanguage = val);
-                      _saveSettings();
-                    }
-                  },
-                ),
-              ),
-              Divider(color: context.line, height: 1),
-
-              // Subtitle Language
-              ListTile(
-                leading: Icon(Icons.subtitles_rounded, color: context.fgMuted),
-                title: Text(text.t('subtitle_language'), style: TextStyle(color: context.fg, fontSize: 14)),
-                trailing: DropdownButton<String>(
-                  value: _subtitleLanguage,
-                  dropdownColor: context.card,
-                  underline: const SizedBox.shrink(),
-                  items: const [
-                    DropdownMenuItem(value: 'en', child: Text('English')),
-                    DropdownMenuItem(value: 'tr', child: Text('Türkçe')),
-                    DropdownMenuItem(value: 'ar', child: Text('العربية')),
-                    DropdownMenuItem(value: 'de', child: Text('Deutsch')),
-                    DropdownMenuItem(value: 'fr', child: Text('Français')),
-                    DropdownMenuItem(value: 'es', child: Text('Español')),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) {
-                      setState(() => _subtitleLanguage = val);
-                      _saveSettings();
-                    }
-                  },
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // -----------------------------------------------------------
-          // Section 2: Anime Sources & Extensions (Completely Separate!)
-          // -----------------------------------------------------------
-          _buildSectionHeader(
-            icon: Icons.movie_filter_rounded,
-            title: text.languageCode == 'tr' ? 'Anime Kaynakları & Eklentileri' : 'Anime Extensions & Sources',
-            color: Colors.amberAccent,
-          ),
-          _buildCard(
-            children: [
-              ListTile(
-                leading: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(Icons.extension_rounded, color: Colors.amberAccent, size: 22),
-                ),
-                title: Text(
-                  text.languageCode == 'tr' ? 'Anime Eklentileri Yöneticisi' : 'Anime Extensions Manager',
-                  style: TextStyle(color: context.fg, fontWeight: FontWeight.bold, fontSize: 14),
-                ),
-                subtitle: Text(
-                  '${animeExtensions.where((e) => e.isEnabled).length}/${animeExtensions.length} ${text.languageCode == 'tr' ? 'kaynak aktif (VidSrc, 2Embed, AniWave...)' : 'sources active'}',
-                  style: TextStyle(color: context.fgFaint, fontSize: 12),
-                ),
-                trailing: Icon(Icons.arrow_forward_ios_rounded, color: context.fgFaint, size: 14),
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const AnimeExtensionsScreen()),
-                  );
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // -----------------------------------------------------------
-          // Section 3: Movies & TV Shows Sources
-          // -----------------------------------------------------------
-          _buildSectionHeader(
-            icon: Icons.movie_rounded,
-            title: text.languageCode == 'tr' ? 'Film & Dizi Kaynakları' : 'Movie & Series Sources',
-            color: Colors.cyanAccent,
-          ),
-          _buildCard(
-            children: [
-              // TMDB Token Status
-              ListTile(
-                leading: Icon(Icons.vpn_key_rounded, color: context.fgMuted),
-                title: Text('TMDB API Access Token', style: TextStyle(color: context.fg, fontSize: 14)),
-                subtitle: Text(
-                  _tmdbTokenController.text.trim().isNotEmpty
-                      ? '● Connected'
-                      : (text.languageCode == 'tr' ? 'Ayarlanmadı (Dokunarak girin)' : 'Not configured (Tap to configure)'),
-                  style: TextStyle(
-                    color: _tmdbTokenController.text.trim().isNotEmpty ? const Color(0xFF00E054) : Colors.orange,
-                    fontSize: 12,
-                  ),
-                ),
-                trailing: Icon(Icons.edit_rounded, color: context.fgFaint, size: 16),
-                onTap: () => _openTmdbModal(context, text),
-              ),
-              Divider(color: context.line, height: 1),
-
-              // Movies Addons Manager
-              ListTile(
-                leading: Icon(Icons.hub_rounded, color: context.fgMuted),
-                title: Text(text.languageCode == 'tr' ? 'Film & Dizi Eklentileri' : 'Movie & TV Addons',
-                    style: TextStyle(color: context.fg, fontSize: 14)),
-                subtitle: Text(text.languageCode == 'tr' ? '13+ Dahili ve Harici Sağlayıcı' : '13+ Streaming Addons',
-                    style: TextStyle(color: context.fgFaint, fontSize: 12)),
-                trailing: Icon(Icons.arrow_forward_ios_rounded, color: context.fgFaint, size: 14),
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const AddonManagerScreen()),
-                  );
-                },
-              ),
-              Divider(color: context.line, height: 1),
-
-              // Preferred Mirror
-              ListTile(
-                leading: Icon(Icons.dns_rounded, color: context.fgMuted),
-                title: Text(text.languageCode == 'tr' ? 'Tercih Edilen Ayna (Mirror)' : 'Preferred Mirror',
-                    style: TextStyle(color: context.fg, fontSize: 14)),
-                trailing: DropdownButton<String>(
-                  value: _preferredMirror,
-                  dropdownColor: context.card,
-                  underline: const SizedBox.shrink(),
-                  items: const [
-                    DropdownMenuItem(value: 'auto', child: Text('Auto')),
-                    DropdownMenuItem(value: 'vidx', child: Text('Vidx')),
-                    DropdownMenuItem(value: 'cargo', child: Text('Cargo')),
-                    DropdownMenuItem(value: 'cabin', child: Text('Cabin')),
-                    DropdownMenuItem(value: 'gale', child: Text('Gale')),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) {
-                      setState(() => _preferredMirror = val);
-                      _saveSettings();
-                    }
-                  },
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // -----------------------------------------------------------
-          // Section 4: Playback & Player Engine
-          // -----------------------------------------------------------
-          _buildSectionHeader(
-            icon: Icons.play_circle_rounded,
-            title: text.languageCode == 'tr' ? 'Oynatıcı & Akış' : 'Player & Playback',
-            color: const Color(0xFF00E054),
-          ),
-          _buildCard(
-            children: [
-              // Video Player Engine
-              ListTile(
-                leading: Icon(Icons.smart_display_rounded, color: context.fgMuted),
-                title: Text(text.t('video_player'), style: TextStyle(color: context.fg, fontSize: 14)),
-                trailing: DropdownButton<String>(
-                  value: _videoPlayer,
-                  dropdownColor: context.card,
-                  underline: const SizedBox.shrink(),
-                  items: const [
-                    DropdownMenuItem(value: 'native', child: Text('Native (VideoPlayer)')),
-                    DropdownMenuItem(value: 'media_kit', child: Text('MediaKit (MPV)')),
-                    DropdownMenuItem(value: 'webview', child: Text('WebView Sandboxed')),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) {
-                      setState(() => _videoPlayer = val);
-                      _saveSettings();
-                    }
-                  },
-                ),
-              ),
-              if (ExternalPlayerService.isSupported) ...[
-                Divider(color: context.line, height: 1),
-                _buildExternalPlayerTile(text),
-              ],
-              Divider(color: context.line, height: 1),
-
-              // Auto Select Source
-              SwitchListTile(
-                secondary: Icon(Icons.flash_auto_rounded, color: context.fgMuted),
-                title: Text(text.t('auto_select_source'), style: TextStyle(color: context.fg, fontSize: 14)),
-                subtitle: Text(
-                  text.languageCode == 'tr'
-                      ? 'En hızlı kaynağı otomatik seçerek başlatır'
-                      : 'Automatically play the best available source',
-                  style: TextStyle(color: context.fgFaint, fontSize: 12),
-                ),
-                value: _autoSelectSource,
-                activeTrackColor: Colors.deepPurpleAccent,
-                onChanged: (val) {
-                  setState(() => _autoSelectSource = val);
-                  _saveSettings();
-                },
-              ),
-              Divider(color: context.line, height: 1),
-
-              // Auto Select Subtitles
-              SwitchListTile(
-                secondary: Icon(Icons.closed_caption_rounded, color: context.fgMuted),
-                title: Text(text.t('auto_select_subtitle'), style: TextStyle(color: context.fg, fontSize: 14)),
-                value: _autoSelectSubtitle,
-                activeTrackColor: Colors.deepPurpleAccent,
-                onChanged: (val) {
-                  setState(() => _autoSelectSubtitle = val);
-                  _saveSettings();
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // -----------------------------------------------------------
-          // Section 5: Data & Backup
-          // -----------------------------------------------------------
-          _buildSectionHeader(
-            icon: Icons.sync_rounded,
-            title: text.languageCode == 'tr' ? 'Veri & Yedekleme' : 'Data & Backup',
-            color: Colors.blueAccent,
-          ),
-          _buildCard(
-            children: [
-              // Watch History Toggle
-              SwitchListTile(
-                secondary: Icon(Icons.history_rounded, color: context.fgMuted),
-                title: Text(text.t('save_watch_history'), style: TextStyle(color: context.fg, fontSize: 14)),
-                value: _watchHistoryEnabled,
-                activeTrackColor: Colors.deepPurpleAccent,
-                onChanged: (val) {
-                  setState(() => _watchHistoryEnabled = val);
-                  _saveSettings();
-                },
-              ),
-              Divider(color: context.line, height: 1),
-
-              // Export Backup
-              ListTile(
-                leading: Icon(Icons.file_upload_outlined, color: context.fgMuted),
-                title: Text(text.t('export_backup'), style: TextStyle(color: context.fg, fontSize: 14)),
-                trailing: _isExportingBackup
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : Icon(Icons.chevron_right_rounded, color: context.fgFaint),
-                onTap: _isExportingBackup ? null : _exportLocalBackup,
-              ),
-              Divider(color: context.line, height: 1),
-
-              // Import Backup
-              ListTile(
-                leading: Icon(Icons.file_download_outlined, color: context.fgMuted),
-                title: Text(text.t('import_backup'), style: TextStyle(color: context.fg, fontSize: 14)),
-                trailing: _isImportingBackup
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : Icon(Icons.chevron_right_rounded, color: context.fgFaint),
-                onTap: _isImportingBackup ? null : _importLocalBackup,
-              ),
-              Divider(color: context.line, height: 1),
-
-              // Cloud Sync Server Settings
-              ListTile(
-                leading: Icon(Icons.cloud_queue_rounded, color: context.fgMuted),
-                title: Text(text.languageCode == 'tr' ? 'Bulut Senkronizasyon Sunucusu' : 'Cloud Sync Server', style: TextStyle(color: context.fg, fontSize: 14)),
-                subtitle: Text(
-                  _syncServerUrl.isNotEmpty ? _syncServerUrl : (text.languageCode == 'tr' ? 'Yapılandırılmadı' : 'Not configured'),
-                  style: TextStyle(color: context.fgFaint, fontSize: 12),
-                ),
-                trailing: Icon(Icons.chevron_right_rounded, color: context.fgFaint),
-                onTap: () => _openSyncServerModal(context, text),
-              ),
-              Divider(color: context.line, height: 1),
-
-              // Manual Cloud Sync
-              ListTile(
-                leading: Icon(Icons.cloud_sync_rounded, color: context.fgMuted),
-                title: Text(text.t('sync_now'), style: TextStyle(color: context.fg, fontSize: 14)),
-                trailing: _isSyncing
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : Icon(Icons.sync_rounded, color: context.fgFaint),
-                onTap: _isSyncing ? null : _manualSync,
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-
-          // -----------------------------------------------------------
-          // Section 6: About & Updates
-          // -----------------------------------------------------------
-          _buildSectionHeader(
-            icon: Icons.info_outline_rounded,
-            title: text.languageCode == 'tr' ? 'Hakkında & Güncellemeler' : 'About & Updates',
-            color: Colors.orangeAccent,
-          ),
-          _buildCard(
-            children: [
-              ListTile(
-                leading: Icon(Icons.app_shortcut_rounded, color: context.fgMuted),
-                title: Text('StreamApp', style: TextStyle(color: context.fg, fontWeight: FontWeight.bold, fontSize: 14)),
-                subtitle: Text('Version $_currentVersion', style: TextStyle(color: context.fgFaint, fontSize: 12)),
-                trailing: FilledButton.tonal(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: context.fg.withValues(alpha: 0.08),
-                  ),
-                  onPressed: _isCheckingForUpdates ? null : _checkUpdates,
-                  child: _isCheckingForUpdates
-                      ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                      : Text(text.t('check_for_updates')),
-                ),
-              ),
-              if (_updateInfo != null) ...[
-                Divider(color: context.line, height: 1),
-                ListTile(
-                  leading: const Icon(Icons.system_update_rounded, color: Colors.deepPurpleAccent),
-                  title: Text(
-                    '${text.t('new_update_found')}: ${_updateInfo!.latestVersion}',
-                    style: TextStyle(color: context.fg, fontWeight: FontWeight.bold, fontSize: 13),
-                  ),
-                  subtitle: _isDownloadingUpdate
-                      ? LinearProgressIndicator(value: _downloadProgress, color: Colors.deepPurpleAccent)
-                      : null,
-                  trailing: FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: Colors.deepPurpleAccent),
-                    onPressed: _isDownloadingUpdate ? null : _installUpdate,
-                    child: Text(text.t('install_update')),
-                  ),
-                ),
-              ],
-              if (_updateError.isNotEmpty) ...[
-                Divider(color: context.line, height: 1),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Text(_updateError, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
-                ),
-              ],
-              Divider(color: context.line, height: 1),
-              ListTile(
-                leading: const Icon(Icons.star_rate_rounded, color: Colors.amber),
-                title: Text(text.t('rate_app'), style: TextStyle(color: context.fg, fontSize: 14)),
-                subtitle: Text(text.t('rate_app_desc'), style: TextStyle(color: context.fgFaint, fontSize: 12)),
-                trailing: Icon(Icons.open_in_new_rounded, color: context.fgFaint, size: 18),
-                onTap: AppBaseline.openRepo,
-              ),
-              if (AppBaseline.donationUrl.isNotEmpty) ...[
-                Divider(color: context.line, height: 1),
-                ListTile(
-                  leading: const Icon(Icons.favorite_rounded, color: Colors.pinkAccent),
-                  title: Text(text.t('support_app'), style: TextStyle(color: context.fg, fontSize: 14)),
-                  subtitle: Text(text.t('support_app_desc'), style: TextStyle(color: context.fgFaint, fontSize: 12)),
-                  trailing: Icon(Icons.open_in_new_rounded, color: context.fgFaint, size: 18),
-                  onTap: AppBaseline.openDonation,
-                ),
-              ],
-              Divider(color: context.line, height: 1),
-              ListTile(
-                leading: Icon(Icons.help_outline_rounded, color: context.fgMuted),
-                title: Text(text.t('tutorial_title'), style: TextStyle(color: context.fg, fontSize: 14)),
-                trailing: Icon(Icons.chevron_right_rounded, color: context.fgFaint),
-                onTap: () => OnboardingTutorialDialog.show(context),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildExternalPlayerTile(AppText text) {
-    final items = <DropdownMenuItem<String>>[
-      DropdownMenuItem(value: '', child: Text(text.t('in_app_player'))),
-      DropdownMenuItem(
-        value: ExternalPlayerService.askValue,
-        child: Text(text.t('external_player_ask')),
-      ),
-      for (final app in _externalApps)
-        DropdownMenuItem(value: app.packageName, child: Text(app.label)),
+    final externalOptions = <(String, String)>[
+      ('', text.t('in_app_player')),
+      (ExternalPlayerService.askValue, text.t('external_player_ask')),
+      for (final app in _externalApps) (app.packageName, app.label),
+      if (_externalPlayer.isNotEmpty &&
+          _externalPlayer != ExternalPlayerService.askValue &&
+          !_externalApps.any((a) => a.packageName == _externalPlayer))
+        (_externalPlayer, _externalPlayer),
     ];
-    final known = items.any((i) => i.value == _externalPlayer);
-    if (!known) {
-      items.add(
-        DropdownMenuItem(value: _externalPlayer, child: Text(_externalPlayer)),
-      );
-    }
-    return ListTile(
-      leading: Icon(Icons.open_in_new_rounded, color: context.fgMuted),
-      title: Text(
-        text.t('video_player_app'),
-        style: TextStyle(color: context.fg, fontSize: 14),
-      ),
-      subtitle: Text(
-        text.t('video_player_app_desc'),
-        style: TextStyle(color: context.fgFaint, fontSize: 12),
-      ),
-      trailing: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 150),
-        child: DropdownButton<String>(
-          value: _externalPlayer,
-          isExpanded: true,
-          dropdownColor: context.card,
-          underline: const SizedBox.shrink(),
-          items: items,
-          onChanged: (val) {
-            if (val == null) return;
-            setState(() => _externalPlayer = val);
-            _saveSettings();
-          },
-        ),
-      ),
-    );
-  }
 
-  Widget _buildSectionHeader({
-    required IconData icon,
-    required String title,
-    required Color color,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
-      child: Row(
+    final sections = <Widget>[
+      // Playback first: it is what people come here to change.
+      SettingsGroup(
+        title: text.t('settings_playback'),
         children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(width: 8),
-          Text(
-            title,
-            style: TextStyle(
-              color: color,
-              fontWeight: FontWeight.bold,
-              fontSize: 13,
-              letterSpacing: 0.5,
+          _choiceTile<String>(
+            icon: Icons.hd_rounded,
+            title: text.t('preferred_quality'),
+            subtitle: text.t('preferred_quality_desc'),
+            value: _preferredQuality,
+            options: [for (final q in supportedQualities) (q, qualityLabel(q))],
+            onChanged: (v) => _apply(() => _preferredQuality = v),
+          ),
+          _choiceTile<String>(
+            icon: Icons.smart_display_rounded,
+            title: text.t('video_player'),
+            subtitle: text.t('video_player_desc'),
+            value: _videoPlayer,
+            options: [
+              ('native', 'ExoPlayer (${text.t('recommended')})'),
+              ('media_kit', 'MPV (media_kit)'),
+              ('vlc', 'VLC'),
+              ('webview', 'WebView'),
+            ],
+            onChanged: (v) => _apply(() => _videoPlayer = v),
+          ),
+          if (ExternalPlayerService.isSupported)
+            _choiceTile<String>(
+              icon: Icons.open_in_new_rounded,
+              title: text.t('video_player_app'),
+              subtitle: text.t('video_player_app_desc'),
+              value: _externalPlayer,
+              options: externalOptions,
+              onChanged: (v) => _apply(() => _externalPlayer = v),
             ),
+          _switchTile(
+            icon: Icons.flash_auto_rounded,
+            title: text.t('auto_select_source'),
+            subtitle: text.t('auto_select_source_desc'),
+            value: _autoSelectSource,
+            onChanged: (v) => _apply(() => _autoSelectSource = v),
+          ),
+          _choiceTile<int>(
+            icon: Icons.task_alt_rounded,
+            title: text.t('completion_percentage'),
+            subtitle: text.t('completion_percentage_desc'),
+            value: _completionPercentage,
+            options: [for (final p in const [80, 85, 90, 95]) (p, '%$p')],
+            onChanged: (v) => _apply(() => _completionPercentage = v),
           ),
         ],
       ),
-    );
-  }
+      SettingsGroup(
+        title: text.t('subtitles'),
+        children: [
+          _choiceTile<String>(
+            icon: Icons.translate_rounded,
+            title: text.t('subtitle_language'),
+            value: _subtitleLanguage,
+            options: [for (final e in supportedSubtitleLanguages.entries) (e.key, e.value)],
+            onChanged: (v) => _apply(() => _subtitleLanguage = v),
+          ),
+          _switchTile(
+            icon: Icons.closed_caption_rounded,
+            title: text.t('auto_select_subtitle'),
+            value: _autoSelectSubtitle,
+            onChanged: (v) => _apply(() => _autoSelectSubtitle = v),
+          ),
+        ],
+      ),
+      SettingsGroup(
+        title: text.t('settings_appearance'),
+        children: [
+          _choiceTile<String>(
+            icon: Icons.contrast_rounded,
+            title: text.t('theme_mode'),
+            value: _themeMode,
+            options: [
+              ('system', text.t('theme_system')),
+              ('dark', text.t('theme_dark')),
+              ('amoled', text.t('theme_amoled')),
+              ('light', text.t('theme_light')),
+            ],
+            onChanged: (v) => _apply(() => _themeMode = v),
+          ),
+          _choiceTile<String>(
+            icon: Icons.language_rounded,
+            title: text.t('app_language'),
+            value: _appLanguage,
+            options: [for (final e in supportedAppLanguages.entries) (e.key, e.value)],
+            onChanged: (v) => _apply(() => _appLanguage = v),
+          ),
+          _navTile(
+            icon: Icons.view_agenda_rounded,
+            title: text.t('home_rows'),
+            subtitle: text.t('home_rows_desc'),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const HomeCategoriesManagerScreen()),
+            ),
+          ),
+          _choiceTile<String>(
+            icon: Icons.sort_rounded,
+            title: text.t('library_sort'),
+            value: _librarySort,
+            options: [
+              for (final e in supportedLibrarySortOptions.entries)
+                (e.key, text.t('sort_${e.key}')),
+            ],
+            onChanged: (v) => _apply(() => _librarySort = v),
+          ),
+        ],
+      ),
+      SettingsGroup(
+        title: text.t('settings_sources'),
+        children: [
+          _navTile(
+            icon: Icons.vpn_key_rounded,
+            title: 'TMDB API',
+            subtitle: hasToken ? text.t('connected') : text.t('not_configured_tap'),
+            subtitleColor: hasToken ? const Color(0xFF22C55E) : Colors.orange,
+            trailing: Icon(Icons.edit_rounded, color: context.fgFaint, size: 18),
+            onTap: () => _openTmdbModal(context, text),
+          ),
+          _navTile(
+            icon: Icons.hub_rounded,
+            title: text.t('movie_addons'),
+            subtitle: text.t('movie_addons_desc'),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const AddonManagerScreen()),
+            ),
+          ),
+          _navTile(
+            icon: Icons.extension_rounded,
+            title: text.t('anime_extensions'),
+            subtitle:
+                '${animeExtensions.where((e) => e.isEnabled).length}/${animeExtensions.length} ${text.t('active')}',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const AnimeExtensionsScreen()),
+            ),
+          ),
+          _choiceTile<String>(
+            icon: Icons.dns_rounded,
+            title: text.t('preferred_mirror'),
+            value: _preferredMirror,
+            options: const [
+              ('auto', 'Auto'),
+              ('vidx', 'Vidx'),
+              ('cargo', 'Cargo'),
+              ('cabin', 'Cabin'),
+              ('gale', 'Gale'),
+            ],
+            onChanged: (v) => _apply(() => _preferredMirror = v),
+          ),
+        ],
+      ),
+      SettingsGroup(
+        title: text.t('settings_data'),
+        children: [
+          _switchTile(
+            icon: Icons.history_rounded,
+            title: text.t('save_watch_history'),
+            value: _watchHistoryEnabled,
+            onChanged: (v) => _apply(() => _watchHistoryEnabled = v),
+          ),
+          _switchTile(
+            icon: Icons.notifications_active_outlined,
+            title: text.t('new_episode_alerts'),
+            subtitle: text.t('new_episode_alerts_desc'),
+            value: _newEpisodeNotificationsEnabled,
+            onChanged: (v) => _apply(() => _newEpisodeNotificationsEnabled = v),
+          ),
+          _navTile(
+            icon: Icons.file_upload_outlined,
+            title: text.t('export_backup'),
+            trailing: _isExportingBackup ? _busy() : null,
+            onTap: _isExportingBackup ? null : _exportLocalBackup,
+          ),
+          _navTile(
+            icon: Icons.file_download_outlined,
+            title: text.t('import_backup'),
+            trailing: _isImportingBackup ? _busy() : null,
+            onTap: _isImportingBackup ? null : _importLocalBackup,
+          ),
+          _navTile(
+            icon: Icons.cloud_queue_rounded,
+            title: text.t('cloud_sync_server'),
+            subtitle: _syncServerUrl.isNotEmpty ? _syncServerUrl : text.t('not_configured'),
+            onTap: () => _openSyncServerModal(context, text),
+          ),
+          _navTile(
+            icon: Icons.cloud_sync_rounded,
+            title: text.t('sync_now'),
+            trailing: _isSyncing ? _busy() : Icon(Icons.sync_rounded, color: context.fgFaint),
+            onTap: _isSyncing ? null : _manualSync,
+          ),
+        ],
+      ),
+      SettingsGroup(
+        title: text.t('settings_about'),
+        children: [
+          ListTile(
+            leading: Icon(Icons.info_outline_rounded, color: context.fgMuted),
+            title: Text(text.t('app_name')),
+            subtitle: Text('${text.t('version')} $_currentVersion',
+                style: TextStyle(color: context.fgFaint, fontSize: 12)),
+            trailing: FilledButton.tonal(
+              onPressed: _isCheckingForUpdates ? null : _checkUpdates,
+              child: _isCheckingForUpdates ? _busy() : Text(text.t('check_for_updates')),
+            ),
+          ),
+          if (_updateInfo != null)
+            ListTile(
+              leading: Icon(Icons.system_update_rounded, color: context.cs.primary),
+              title: Text('${text.t('new_update_found')}: ${_updateInfo!.latestVersion}'),
+              subtitle: _isDownloadingUpdate
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: LinearProgressIndicator(value: _downloadProgress),
+                    )
+                  : null,
+              trailing: FilledButton(
+                onPressed: _isDownloadingUpdate ? null : _installUpdate,
+                child: Text(text.t('install_update')),
+              ),
+            ),
+          if (_updateError.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+              child: Text(_updateError, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+            ),
+          _navTile(
+            icon: Icons.star_rate_rounded,
+            iconColor: Colors.amber,
+            title: text.t('rate_app'),
+            subtitle: text.t('rate_app_desc'),
+            trailing: Icon(Icons.open_in_new_rounded, color: context.fgFaint, size: 18),
+            onTap: AppBaseline.openRepo,
+          ),
+          if (AppBaseline.donationUrl.isNotEmpty)
+            _navTile(
+              icon: Icons.favorite_rounded,
+              iconColor: Colors.pinkAccent,
+              title: text.t('support_app'),
+              subtitle: text.t('support_app_desc'),
+              trailing: Icon(Icons.open_in_new_rounded, color: context.fgFaint, size: 18),
+              onTap: AppBaseline.openDonation,
+            ),
+          _navTile(
+            icon: Icons.help_outline_rounded,
+            title: text.t('tutorial_title'),
+            onTap: () => OnboardingTutorialDialog.show(context),
+          ),
+        ],
+      ),
+    ];
 
-  Widget _buildCard({required List<Widget> children}) {
-    return Container(
-      decoration: BoxDecoration(
-        color: context.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: context.fg.withValues(alpha: 0.05)),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Column(
-          children: children,
-        ),
-      ),
+    final wide = MediaQuery.sizeOf(context).width >= 1000;
+    return Scaffold(
+      appBar: AppBar(title: Text(text.t('settings'))),
+      body: wide
+          // Two columns on wide screens so nothing needs a long scroll.
+          ? SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 32),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: Column(children: [sections[0], sections[1], sections[2]])),
+                  Expanded(child: Column(children: [sections[3], sections[4], sections[5]])),
+                ],
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(0, 4, 0, 32),
+              children: sections,
+            ),
     );
   }
 

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../settings/app_settings_provider.dart';
+import 'app_text_v2.dart';
 
 class AppText {
   final String languageCode;
@@ -10,13 +11,19 @@ class AppText {
   String t(String key) {
     final selected = _translations[languageCode] ?? _translations['en']!;
     final fallback = _translations['en']!;
-    return selected[key] ?? fallback[key] ?? key;
+    return selected[key] ??
+        v2Translations[languageCode]?[key] ??
+        fallback[key] ??
+        v2Translations['en']![key] ??
+        key;
   }
 }
 
 final appTextProvider = Provider<AppText>((ref) {
-  final settings = ref.watch(appSettingsProvider);
-  return AppText(settings.appLanguage);
+  // Only the language matters here; watching all settings rebuilt every
+  // translated widget whenever any setting was saved.
+  final language = ref.watch(appSettingsProvider.select((s) => s.appLanguage));
+  return AppText(language);
 });
 
 const Map<String, Map<String, String>> _translations = {

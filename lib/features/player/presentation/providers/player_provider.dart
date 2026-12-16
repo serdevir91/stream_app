@@ -14,11 +14,12 @@ final watchHistoryRepositoryProvider = Provider<WatchHistoryRepository>((ref) {
 final onlineSubtitleRepositoryProvider = Provider<OnlineSubtitleRepository>((
   ref,
 ) {
-  final settings = ref.watch(appSettingsProvider);
+  final token = ref.watch(appSettingsProvider.select((s) => s.tmdbAccessToken));
+  final wyzie = ref.watch(appSettingsProvider.select((s) => s.wyzieApiKey));
   return OnlineSubtitleRepository(
     Dio(),
-    tmdbAccessToken: settings.tmdbAccessToken,
-    wyzieApiKey: settings.wyzieApiKey,
+    tmdbAccessToken: token,
+    wyzieApiKey: wyzie,
   );
 });
 
@@ -33,20 +34,13 @@ final continueWatchingProvider = FutureProvider<List<ContinueWatchItem>>((ref) a
   final items = repo.getContinueWatchingItems();
 
   final searchRepo = ref.watch(searchRepositoryProvider);
-  final filteredItems = <ContinueWatchItem>[];
 
-  for (final item in items) {
-    if (item.baseHistory.mediaType != 'tv') {
-      filteredItems.add(item);
-      continue;
+  // Items that need an "has the next episode aired?" check run in parallel;
+  // one after another this took a round trip per series.
+  Future<ContinueWatchItem?> check(ContinueWatchItem item) async {
+    if (item.baseHistory.mediaType != 'tv' || !item.startFromBeginning) {
+      return item;
     }
-
-    if (!item.startFromBeginning) {
-      filteredItems.add(item);
-      continue;
-    }
-
-    // We want to advance to the next episode, check if it has aired!
     try {
       final episodes = await searchRepo.getSeasonEpisodes(
         item.baseHistory.mediaId,
@@ -56,43 +50,40 @@ final continueWatchingProvider = FutureProvider<List<ContinueWatchItem>>((ref) a
         (e) => e.episodeNumber == item.targetEpisode,
         orElse: () => Episode(episodeNumber: -1, name: '', airDate: '9999-12-31'),
       );
-
       if (nextEp.episodeNumber != -1) {
-        if (nextEp.isAired) {
-          filteredItems.add(item);
-        }
-      } else {
-        // Episode not found in this season, check if we can roll over to the next season
-        final seasons = await searchRepo.getSeriesSeasons(item.baseHistory.mediaId);
-        final currentSeasonIndex = seasons.indexWhere((s) => s.seasonNumber == item.targetSeason);
-        if (currentSeasonIndex != -1 && currentSeasonIndex + 1 < seasons.length) {
-          final nextSeason = seasons[currentSeasonIndex + 1];
-          final nextSeasonEpisodes = await searchRepo.getSeasonEpisodes(
-            item.baseHistory.mediaId,
-            nextSeason.seasonNumber,
-          );
-          final firstEp = nextSeasonEpisodes.firstWhere(
-            (e) => e.episodeNumber == 1,
-            orElse: () => Episode(episodeNumber: -1, name: '', airDate: '9999-12-31'),
-          );
-          if (firstEp.episodeNumber != -1 && firstEp.isAired) {
-            filteredItems.add(
-              ContinueWatchItem(
-                baseHistory: item.baseHistory,
-                targetSeason: nextSeason.seasonNumber,
-                targetEpisode: 1,
-                startFromBeginning: true,
-              ),
-            );
-          }
-        }
+        return nextEp.isAired ? item : null;
       }
+      // Not in this season: roll over to the next season's first episode.
+      final seasons = await searchRepo.getSeriesSeasons(item.baseHistory.mediaId);
+      final currentSeasonIndex =
+          seasons.indexWhere((s) => s.seasonNumber == item.targetSeason);
+      if (currentSeasonIndex == -1 || currentSeasonIndex + 1 >= seasons.length) {
+        return null;
+      }
+      final nextSeason = seasons[currentSeasonIndex + 1];
+      final nextSeasonEpisodes = await searchRepo.getSeasonEpisodes(
+        item.baseHistory.mediaId,
+        nextSeason.seasonNumber,
+      );
+      final firstEp = nextSeasonEpisodes.firstWhere(
+        (e) => e.episodeNumber == 1,
+        orElse: () => Episode(episodeNumber: -1, name: '', airDate: '9999-12-31'),
+      );
+      if (firstEp.episodeNumber == -1 || !firstEp.isAired) return null;
+      return ContinueWatchItem(
+        baseHistory: item.baseHistory,
+        targetSeason: nextSeason.seasonNumber,
+        targetEpisode: 1,
+        startFromBeginning: true,
+      );
     } catch (_) {
-      // In case of any network error or exception, keep it so it doesn't disappear when offline
-      filteredItems.add(item);
+      // Offline or TMDB error: keep the item so it does not disappear.
+      return item;
     }
   }
 
+  final checked = await Future.wait(items.map(check));
+  final filteredItems = checked.whereType<ContinueWatchItem>().toList();
   return filteredItems;
 });
 

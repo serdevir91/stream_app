@@ -382,6 +382,10 @@ class AddonService {
   /// Language whose dub/subtitle tags get a ranking bonus ('tr', 'ar', ...).
   String preferredLanguage = 'en';
 
+  /// Preferred vertical resolution for ranking (null = automatic). Ranking
+  /// runs on every read, so a change applies to cached results too.
+  int? preferredHeight;
+
   static const Duration _addonTimeout = Duration(seconds: 8);
   static const Duration _cacheTtl = Duration(minutes: 20);
   static const Duration _fastGrace = Duration(seconds: 3);
@@ -507,6 +511,7 @@ class AddonService {
       reliabilityOf: SourceStats.of,
       orderOf: (id) => _addonPriority(id, preferAnimeSources),
       language: preferredLanguage,
+      targetHeight: preferredHeight,
     );
   }
 
@@ -807,7 +812,9 @@ class AddonService {
         );
       }
     }
-    await Future.wait(fetches);
+    // Uncached addons load in the background: startup (and the first
+    // frame) no longer waits up to 12 s on the network for them.
+    if (fetches.isNotEmpty) unawaited(Future.wait(fetches));
     if (refresh.isNotEmpty) {
       unawaited(_refreshManifests(refresh));
     }

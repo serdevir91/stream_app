@@ -55,6 +55,13 @@ class AppSettings {
   final int completedPlays;
   final bool reviewPromptShown;
 
+  /// Preferred video quality: 'auto', '2160', '1080', '720' or '480'. Used to
+  /// rank sources and as the default download quality.
+  final String preferredQuality;
+
+  /// Preferred height in pixels, or null for automatic.
+  int? get preferredHeight => int.tryParse(preferredQuality);
+
   const AppSettings({
     required this.appLanguage,
     required this.subtitleLanguage,
@@ -77,6 +84,7 @@ class AppSettings {
     this.externalPlayer = '',
     this.completedPlays = 0,
     this.reviewPromptShown = false,
+    this.preferredQuality = 'auto',
   });
 
   static const AppSettings defaults = AppSettings(
@@ -122,6 +130,7 @@ class AppSettings {
     String? externalPlayer,
     int? completedPlays,
     bool? reviewPromptShown,
+    String? preferredQuality,
   }) {
     return AppSettings(
       appLanguage: appLanguage ?? this.appLanguage,
@@ -147,6 +156,7 @@ class AppSettings {
       externalPlayer: externalPlayer ?? this.externalPlayer,
       completedPlays: completedPlays ?? this.completedPlays,
       reviewPromptShown: reviewPromptShown ?? this.reviewPromptShown,
+      preferredQuality: preferredQuality ?? this.preferredQuality,
     );
   }
 
@@ -174,6 +184,7 @@ class AppSettings {
       'externalPlayer': externalPlayer,
       'completedPlays': completedPlays,
       'reviewPromptShown': reviewPromptShown,
+      'preferredQuality': preferredQuality,
     };
   }
 
@@ -215,9 +226,13 @@ class AppSettings {
       completedPlays:
           map['completedPlays'] is int ? map['completedPlays'] as int : 0,
       reviewPromptShown: (map['reviewPromptShown'] ?? false) == true,
+      preferredQuality: (map['preferredQuality'] ?? 'auto').toString(),
     );
   }
 }
+
+/// Choices for the preferred quality setting.
+const List<String> supportedQualities = ['auto', '2160', '1080', '720', '480'];
 
 const Map<String, String> supportedVidBoxMirrors = {
   'auto': 'Otomatik (En Hızlı)',
@@ -242,9 +257,10 @@ const Map<String, String> supportedVidBoxMirrors = {
 };
 
 const Map<String, String> supportedThemeModes = {
-  'dark': 'Koyu Tema',
-  'amoled': 'AMOLED Saf Siyah',
-  'light': 'Açık Tema',
+  'system': 'System',
+  'dark': 'Dark',
+  'amoled': 'AMOLED black',
+  'light': 'Light',
 };
 
 const Map<String, String> supportedVideoPlayers = {

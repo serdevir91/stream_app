@@ -65,7 +65,7 @@ class NewEpisodeItem {
 
 final sortedLibraryProvider = Provider<List<MediaItem>>((ref) {
   final items = ref.watch(libraryProvider);
-  final settings = ref.watch(appSettingsProvider);
+  final librarySort = ref.watch(appSettingsProvider.select((s) => s.librarySort));
   final libraryRepo = ref.watch(libraryRepositoryProvider);
   ref.watch(watchHistoryChangesProvider);
   final historyRepo = ref.watch(watchHistoryRepositoryProvider);
@@ -82,7 +82,7 @@ final sortedLibraryProvider = Provider<List<MediaItem>>((ref) {
 
   final sorted = List<MediaItem>.from(items);
   sorted.sort((a, b) {
-    switch (settings.librarySort) {
+    switch (librarySort) {
       case 'added':
         final aTime = libraryRepo.getUpdatedAtMs(a.id) ?? 0;
         final bTime = libraryRepo.getUpdatedAtMs(b.id) ?? 0;
@@ -116,8 +116,10 @@ final sortedLibraryProvider = Provider<List<MediaItem>>((ref) {
 });
 
 final newEpisodesProvider = FutureProvider<List<NewEpisodeItem>>((ref) async {
-  final settings = ref.watch(appSettingsProvider);
-  if (!settings.newEpisodeNotificationsEnabled) {
+  final enabled = ref.watch(
+    appSettingsProvider.select((s) => s.newEpisodeNotificationsEnabled),
+  );
+  if (!enabled) {
     return const [];
   }
 

@@ -14,10 +14,10 @@ final jikanApiServiceProvider = Provider<JikanAnimeApiService>((ref) {
 
 final animeStreamResolverProvider = Provider<AnimeStreamResolver>((ref) {
   final addonService = ref.watch(addonServiceProvider);
-  final settings = ref.watch(appSettingsProvider);
+  final token = ref.watch(appSettingsProvider.select((s) => s.tmdbAccessToken));
   return AnimeStreamResolver(
     addonService: addonService,
-    tmdbAccessToken: settings.tmdbAccessToken,
+    tmdbAccessToken: token,
   );
 });
 
