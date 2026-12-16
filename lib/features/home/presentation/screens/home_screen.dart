@@ -8,7 +8,6 @@ import '../../../../core/sync/sync_provider.dart';
 import '../../../../core/theme/theme_x.dart';
 import '../../../../core/tutorial/onboarding_tutorial_dialog.dart';
 import '../../../../core/widgets/ui_kit.dart';
-import '../../../anime/presentation/screens/anime_screen.dart';
 import '../../../library/presentation/screens/library_screen.dart';
 import '../../../player/presentation/providers/mini_player_provider.dart';
 import '../../../player/presentation/screens/player_screen.dart';
@@ -37,7 +36,6 @@ class _Tab {
 const _tabs = [
   _Tab('home', Icons.home_outlined, Icons.home_rounded),
   _Tab('search', Icons.search_rounded, Icons.manage_search_rounded),
-  _Tab('anime', Icons.auto_awesome_outlined, Icons.auto_awesome),
   _Tab('library', Icons.video_library_outlined, Icons.video_library_rounded),
   _Tab('settings', Icons.tune_outlined, Icons.tune_rounded),
 ];
@@ -67,8 +65,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       case 1:
         return const SearchScreen();
       case 2:
-        return const DarkScope(child: AnimeScreen());
-      case 3:
         return const LibraryScreen();
       default:
         return const SettingsScreen();
