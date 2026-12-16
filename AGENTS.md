@@ -22,9 +22,25 @@ GitHub Releases (not on Play). Repo: `serdevir91/stream_app`.
 - `lib/core/app_baseline.dart` — GitHub update check, review prompt (GitHub star),
   support link (hidden while `donationUrl` is empty). No IAP in the GitHub build.
 - Text: `lib/core/i18n/app_text.dart` (`text.t('key')`, en + tr full, ar/fa partial).
+  New keys go in `app_text_v2.dart` (`t()` falls back to it).
+- UI kit (v2, branch `ui-v2-perf`): `lib/core/widgets/ui_kit.dart` — `PosterCard`,
+  `MediaRail` (lazy rails), `posterGridDelegate` (grid tiles sized from real column
+  width), `SectionHeader`, `EmptyState`, `SettingsGroup`, `Breakpoints` (rail ≥840).
+  Shell `home_screen.dart`: 5 tabs Home/Search/Anime/Library/Settings.
+- Player: `player/presentation/widgets/playback_bridge.dart` wraps ExoPlayer
+  (video_player), media_kit and VLC behind one API (state, seek, quality tracks);
+  `player_controls.dart` draws the controls (double-tap ±10 s, hold 2x, lock, speed,
+  fit, quality sheet). Embeds still use the old overlay in `player_screen.dart`.
+- Quality: `AppSettings.preferredQuality` (`auto`/2160/1080/720/480) feeds
+  `SourceRanking.rank(targetHeight:)` and caps download quality.
+- Watch providers with `select(...)`; a full `ref.watch(appSettingsProvider)` rebuilds on
+  every settings change.
 
 ## Build and test
 - `flutter analyze` and `flutter test` must be clean.
+- `test/vixsrc_extractor_test.dart` hits the live network and fails offline; ignore it.
+- Smoke runs: a throwaway `lib/main_smoke.dart` calling `bootstrap()` from `main.dart`
+  (never commit it); `flutter build apk --profile -t lib/main_smoke.dart`.
 - Emulator on the Mac mini is arm64 (`Pixel_9_API_36`):
   `flutter build apk --debug --target-platform android-arm64`. Emulator storage is
   tight; uninstall before installing a new debug APK.
