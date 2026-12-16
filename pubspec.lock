@@ -284,10 +284,10 @@ packages:
     dependency: "direct main"
     description:
       name: flutter_vlc_player
-      sha256: "32c0109cc191a97246df759a8804a1051c4ca6909597833506f13587cb3bf1be"
+      sha256: c2554ae0de8133ff5c6d174381f8097f482cdb51ea5aa75d03ee139b71490b53
       url: "https://pub.dev"
     source: hosted
-    version: "7.4.4"
+    version: "7.4.3"
   flutter_vlc_player_platform_interface:
     dependency: transitive
     description:

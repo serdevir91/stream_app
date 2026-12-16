@@ -31,6 +31,8 @@ import '../../../../core/player/local_media_server.dart';
 import '../../../../core/player/external_player_service.dart';
 
 import '../providers/player_provider.dart';
+import '../../../../core/settings/app_settings.dart';
+import '../../data/repositories/watch_history_repository.dart';
 import '../widgets/playback_bridge.dart';
 import '../widgets/player_controls.dart';
 import '../../../search/presentation/providers/search_provider.dart';
@@ -273,6 +275,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Kept in fields: Riverpod forbids `ref` in dispose(), where the final
+    // progress save runs.
+    _historyRepo = ref.read(watchHistoryRepositoryProvider);
+    ref.listenManual<AppSettings>(
+      appSettingsProvider,
+      (_, next) => _settings = next,
+      fireImmediately: true,
+    );
     if (widget.initialStreams != null && widget.initialStreams!.isNotEmpty) {
       _availableStreams = widget.initialStreams!;
     }
@@ -1129,11 +1139,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       await Future<void>.delayed(const Duration(milliseconds: 200));
     }
     if (_isDisposed || _player != player) return;
-    // Media(start:) usually lands on the resume point already; seeking
-    // again would throw away the buffer and load it a second time.
-    if ((player.state.position.inMilliseconds - positionMs).abs() < 5000) {
-      return;
-    }
     try {
       await player.seek(Duration(milliseconds: positionMs));
       await player.play();
@@ -1951,6 +1956,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         );
         setState(() {
           _vlcViewController = vlc;
+          _vlcViewKey = GlobalKey();
           _isLoading = false;
         });
         if (resumeMs > 0) unawaited(_resumeVlcAt(vlc, resumeMs));
@@ -1968,18 +1974,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         _player = player;
         _videoController = VideoController(player);
         final headers = _headersForStream(streamUrl);
-        if (resumeMs > 0) {
-          player.open(
-            Media(
-              streamUrl,
-              start: Duration(milliseconds: resumeMs),
-              httpHeaders: headers,
-            ),
-            play: true,
-          );
-        } else {
-          player.open(Media(streamUrl, httpHeaders: headers), play: true);
-        }
+        // No Media(start:): mpv reports that start position for HLS but
+        // plays from 0, so _seekAfterReady does the resume instead.
+        player.open(Media(streamUrl, httpHeaders: headers), play: true);
         _ensureDirectPlaybackStarts(player);
         setState(() {
           _isLoading = false;
@@ -3202,6 +3199,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     }
   }
 
+  late final WatchHistoryRepository _historyRepo;
+  GlobalKey _vlcViewKey = GlobalKey();
+  AppSettings _settings = AppSettings.defaults;
   int _lastDirectPosMs = 0;
   int _lastDirectDurMs = 0;
   bool _sessionWatched = false;
@@ -3225,7 +3225,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     int? embedPositionMs,
     bool finishing = false,
   }) {
-    final threshold = ref.read(appSettingsProvider).completionPercentage / 100.0;
+    final threshold = _settings.completionPercentage / 100.0;
     int pos;
     int dur;
     bool watched;
@@ -3268,8 +3268,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   /// touches `ref` runs before the first await, so this also works from
   /// dispose().
   Future<void> _writeProgress(({int pos, int dur, bool watched}) sample) async {
-    if (!ref.read(appSettingsProvider).watchHistoryEnabled) return;
-    final repo = ref.read(watchHistoryRepositoryProvider);
+    if (!_settings.watchHistoryEnabled) return;
+    final repo = _historyRepo;
     final existing = repo.getProgress(
       widget.mediaId,
       mediaType: _normalizedMediaType,
@@ -3280,7 +3280,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         sample.watched || _sessionWatched || (existing?.isWatched ?? false);
     if (sample.watched) {
       _sessionWatched = true;
-      _noteCompletion(true);
+      if (!_isDisposed) _noteCompletion(true);
     }
     try {
       await repo.saveProgress(
@@ -3304,7 +3304,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   }
 
   Future<void> _saveProgress({bool finishing = false}) async {
-    if (!ref.read(appSettingsProvider).watchHistoryEnabled) return;
+    if (!_settings.watchHistoryEnabled) return;
     int? embedPos;
     if (!_isDirectLink && !finishing) {
       try {
@@ -3370,7 +3370,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     _embedWatchStopwatch.stop();
 
     // Capture progress BEFORE the engines stop and reset their position.
-    final finalSample = ref.read(appSettingsProvider).watchHistoryEnabled
+    final finalSample = _settings.watchHistoryEnabled
         ? _progressSample(embedPositionMs: embedElapsedMs > 0 ? embedElapsedMs : null)
         : null;
 
@@ -3470,10 +3470,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
           )
         : !_isDirectLink && _embedUrl != null
         ? _buildEmbedView()
-        : _vlcViewController != null && _vlcViewController!.value.isInitialized
+        // VlcPlayer must be in the tree for the controller to initialize.
+        : _vlcViewController != null
         ? AspectRatio(
             aspectRatio: 16 / 9,
             child: VlcPlayer(
+              // Same key for the controller's lifetime: a rebuilt platform
+              // view would initialize the controller twice and stay black.
+              key: _vlcViewKey,
               controller: _vlcViewController!,
               aspectRatio: 16 / 9,
               placeholder: const Center(
