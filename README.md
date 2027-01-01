@@ -6,27 +6,25 @@ watch history, a personal library, and runtime app settings.
 
 ## Highlights
 
-- **Flutter Client & Local FastAPI Backend**: Cross-platform support for Windows, Android, and web engines.
-- **Letterboxd / Tinder Style Discover Swipe Cards**: Interactive swipe cards with tilt/rotation animation, dynamic green "İZLEDİM" and amber "LİSTEMDE" stamps, genre filtering (Horror, Action, Sci-Fi, etc.), IMDb minimum rating filter, and quick action buttons (Undo, Skip, Info, Add to List, Watched).
-- **IDM-Style Download Manager with Auto Subtitles**: Select stream quality (1080p, 720p, 480p, direct stream) for movies or TV episodes. Includes "Download Entire Season" button to queue an entire season with one tap, automatic `.srt` subtitle search and local pairing via `OnlineSubtitleRepository`, live download speed & progress tracker, and full offline playback.
-- **Smart Season Rollover**: When a series season finishes, continue watching and in-player playback automatically transition seamlessly to the next season (e.g. S1:E10 -> S2:E1).
-- **Complete Local JSON Backup & Restore**: Fixed data loss issues for Watchlist and Watched items; supports camelCase and snake_case exports, restores keys, and updates repositories reactively in real time.
-- **First Launch Onboarding Tutorial**: Interactive 5-slide visual guide introducing all core features on first launch, with the ability to replay anytime from Settings.
-- **Modern Glassmorphic Movie/Series Details UI**: Horizontal season selector pills, episode rating badges, cast & crew metadata, and quick action buttons.
-- **In-Player Subtitle Delay / Sync Controls**: Fine-tune delay (-15.0s to +15.0s) for live subtitle alignment on ExoPlayer and MediaKit (MPV).
-- **Multiple Video Engines & AMOLED Black**: ExoPlayer (Native), MediaKit (MPV), and WebView embed modes, paired with Dark, Light, and AMOLED pure black themes.
-- **Full Localization**: English, Türkçe, العربية, and فارسی.
+- **One player for everything you open**: direct links, files on the device, downloads and your own add-ons play in the app's own player (ExoPlayer, MPV or VLC underneath) with quality, speed, zoom, rotation, lock, picture-in-picture, double-tap and swipe gestures. After a dropped connection it picks up where it stopped. Web-only sources still open in their own embedded page.
+- **Subtitles that find and time themselves**: the player looks for a subtitle in your language, listens to parts of the sound, leaves out files of another film and puts the right one in time, including frame-rate differences. The full check also repairs subtitles made for another cut. Manual shift and your own subtitle file stay available. On mobile data it waits for your tap.
+- **Open a video**: pick a file or paste a link from the button at the top of Home.
+- **Discover cards**: swipe right for watched, left for your list; filter by genre and rating.
+- **Downloads**: choose the quality, queue a whole season, watch offline with subtitles.
+- **Next season by itself**: when a season ends, the next one is ready.
+- **Backup**: the list, watched items and history as one JSON file.
+- **Dark, light and pure black themes**; English and Turkish in full, Arabic and Persian in part.
 
 ## Screenshots
 
 <p align="center">
-  <img src="ss/ss.png" width="45%" alt="StreamApp Screenshot 1" />
-  <img src="ss/ss2.png" width="45%" alt="StreamApp Screenshot 2" />
+  <img src="ss/ss.png" width="24%" alt="Home" />
+  <img src="ss/ss2.png" width="24%" alt="Series page" />
+  <img src="ss/ss3.png" width="24%" alt="Subtitles in time with the video" />
+  <img src="ss/ss4.png" width="24%" alt="Discover" />
 </p>
-<p align="center">
-  <img src="ss/ss3.png" width="45%" alt="StreamApp Screenshot 3" />
-  <img src="ss/ss4.png" width="45%" alt="StreamApp Screenshot 4" />
-</p>
+
+Titles are invented. Pictures: *Tears of Steel*, (CC) Blender Foundation, mango.blender.org, CC BY 3.0.
 
 ## Tech Stack
 
@@ -36,14 +34,14 @@ watch history, a personal library, and runtime app settings.
 
 ## Download
 
-### Android (v1.0.31)
+### Android (v1.0.32)
 
 | Architecture | File | Size |
 |-------------|------|------|
-| Universal (All Devices) | [app-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.31/app-release.apk) | ~244 MB |
-| ARM64 (most devices) | [app-arm64-v8a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.31/app-arm64-v8a-release.apk) | ~81 MB |
-| ARM 32-bit (older devices) | [app-armeabi-v7a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.31/app-armeabi-v7a-release.apk) | ~74 MB |
-| x86_64 (emulators) | [app-x86_64-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.31/app-x86_64-release.apk) | ~94 MB |
+| Universal (All Devices) | [app-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.32/app-release.apk) | ~244 MB |
+| ARM64 (most devices) | [app-arm64-v8a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.32/app-arm64-v8a-release.apk) | ~81 MB |
+| ARM 32-bit (older devices) | [app-armeabi-v7a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.32/app-armeabi-v7a-release.apk) | ~75 MB |
+| x86_64 (emulators) | [app-x86_64-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.32/app-x86_64-release.apk) | ~94 MB |
 
 > Most modern phones use ARM64. If unsure, download the Universal or ARM64 version.
 >
