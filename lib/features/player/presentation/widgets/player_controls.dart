@@ -50,6 +50,7 @@ class PlayerControls extends StatefulWidget {
     this.sourceLabel,
     this.onSources,
     this.onExternal,
+    this.onUseSitePlayer,
     this.onRotate,
     this.onPip,
     this.onNext,
@@ -73,6 +74,7 @@ class PlayerControls extends StatefulWidget {
   final SubtitleControls subtitles;
   final VoidCallback? onSources;
   final VoidCallback? onExternal;
+  final VoidCallback? onUseSitePlayer;
   final VoidCallback? onRotate;
   final VoidCallback? onPip;
   final VoidCallback? onNext;
@@ -120,17 +122,27 @@ class _PlayerControlsState extends State<PlayerControls> {
   @override
   void initState() {
     super.initState();
+    widget.bridge.tracksChanged?.addListener(_onTracksChanged);
     _loadTracks();
   }
 
   @override
   void didUpdateWidget(PlayerControls old) {
     super.didUpdateWidget(old);
-    if (!identical(old.bridge, widget.bridge)) _loadTracks();
+    if (!identical(old.bridge, widget.bridge)) {
+      old.bridge.tracksChanged?.removeListener(_onTracksChanged);
+      widget.bridge.tracksChanged?.addListener(_onTracksChanged);
+      _loadTracks();
+    }
+  }
+
+  void _onTracksChanged() {
+    unawaited(_loadTracks());
   }
 
   @override
   void dispose() {
+    widget.bridge.tracksChanged?.removeListener(_onTracksChanged);
     _lockHintTimer?.cancel();
     _hideTimer?.cancel();
     _skipTimer?.cancel();
@@ -715,6 +727,12 @@ class _PlayerControlsState extends State<PlayerControls> {
             icon: Icons.open_in_new_rounded,
             label: t.t('open_in_external_player'),
             onTap: () => then(widget.onExternal!),
+          ),
+        if (widget.onUseSitePlayer != null)
+          PanelRow(
+            icon: Icons.web_asset_rounded,
+            label: t.t('use_site_player'),
+            onTap: () => then(widget.onUseSitePlayer!),
           ),
         if (_audio.length > 1) ...[
           PanelHeading(t.t('audio')),

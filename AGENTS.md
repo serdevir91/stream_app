@@ -44,10 +44,11 @@ GitHub Releases (not on Play). Repo: `serdevir91/stream_app`.
   side rail on wide windows. Anime lives in home
   categories (owner 2026-12-16: no separate Anime tab).
 - Player: `player/presentation/widgets/playback_bridge.dart` wraps ExoPlayer
-  (video_player), media_kit and VLC behind one API (state, seek, quality tracks);
-  `player_controls.dart` draws the controls (double-tap ±10 s, hold 2x, lock, speed,
-  fit, panels). `_reconnect` in `player_screen.dart` retries after 1, 3, 6 and 10 s. Embeds
-  still use the old overlay there.
+  (video_player), media_kit, VLC, and `webview_playback_bridge.dart` (`assets/player/embed_bridge.js`
+  + Android `WebViewCompat` multi-frame bridge) behind one API (state, seek, quality/audio/subtitle
+  tracks); `player_controls.dart` draws the controls (double-tap ±10 s, hold 2x, lock, speed,
+  fit, panels, plus "Use site player" fallback for web embeds). `_reconnect` in `player_screen.dart`
+  retries after 1, 3, 6 and 10 s.
 - Quality: `AppSettings.preferredQuality` (`auto`/2160/1080/720/480) feeds
   `SourceRanking.rank(targetHeight:)` and caps download quality.
 - Fixed source: `AppSettings.preferredSourceId` (Settings > Sources > Fixed source) wins

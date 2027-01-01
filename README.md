@@ -6,7 +6,7 @@ watch history, a personal library, and runtime app settings.
 
 ## Highlights
 
-- **One player for everything you open**: direct links, files on the device, downloads and your own add-ons play in the app's own player (ExoPlayer, MPV or VLC underneath) with quality, speed, zoom, rotation, lock, picture-in-picture, double-tap and swipe gestures. After a dropped connection it picks up where it stopped. Web-only sources still open in their own embedded page.
+- **One player for everything you open**: direct links, files on the device, downloads, your own add-ons, and embedded web streams play with the app's own player controls (ExoPlayer, MPV, VLC, or WebView bridge underneath) with quality, audio, subtitle selection/sync, speed, zoom, rotation, lock, picture-in-picture, double-tap and swipe gestures. After a dropped connection it picks up where it stopped. You can still switch to a page's own controls from the player menu at any time.
 - **Subtitles that find and time themselves**: the player looks for a subtitle in your language, listens to parts of the sound, leaves out files of another film and puts the right one in time, including frame-rate differences. The full check also repairs subtitles made for another cut. Manual shift and your own subtitle file stay available. On mobile data it waits for your tap.
 - **Open a video**: pick a file or paste a link from the button at the top of Home.
 - **Discover cards**: swipe right for watched, left for your list; filter by genre and rating.
@@ -34,14 +34,14 @@ Titles are invented. Pictures: *Tears of Steel*, (CC) Blender Foundation, mango.
 
 ## Download
 
-### Android (v1.0.33)
+### Android (v1.0.34)
 
 | Architecture | File | Size |
 |-------------|------|------|
-| Universal (All Devices) | [app-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.33/app-release.apk) | ~244 MB |
-| ARM64 (most devices) | [app-arm64-v8a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.33/app-arm64-v8a-release.apk) | ~81 MB |
-| ARM 32-bit (older devices) | [app-armeabi-v7a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.33/app-armeabi-v7a-release.apk) | ~75 MB |
-| x86_64 (emulators) | [app-x86_64-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.33/app-x86_64-release.apk) | ~94 MB |
+| Universal (All Devices) | [app-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.34/app-release.apk) | ~245 MB |
+| ARM64 (most devices) | [app-arm64-v8a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.34/app-arm64-v8a-release.apk) | ~81 MB |
+| ARM 32-bit (older devices) | [app-armeabi-v7a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.34/app-armeabi-v7a-release.apk) | ~75 MB |
+| x86_64 (emulators) | [app-x86_64-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.34/app-x86_64-release.apk) | ~94 MB |
 
 > Most modern phones use ARM64. If unsure, download the Universal or ARM64 version.
 >

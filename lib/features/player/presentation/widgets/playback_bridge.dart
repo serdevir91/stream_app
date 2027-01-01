@@ -136,6 +136,9 @@ abstract class PlaybackBridge {
   /// Whether the engine can switch variants at all.
   bool get supportsQuality => false;
 
+  /// Optional listenable that notifies when [qualities] or [audioTracks] change.
+  ValueListenable<int>? get tracksChanged => null;
+
   Future<void> togglePlay() =>
       state.value.playing ? pause() : play();
 

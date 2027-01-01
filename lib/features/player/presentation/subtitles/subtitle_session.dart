@@ -109,9 +109,15 @@ class SubtitleSession extends ChangeNotifier {
 
   List<SpeechWindow>? _samples;
   SpeechWindow? _film;
+  SubtitleDocument? _externalReference;
   AudioProbe? _running;
   int _run = 0;
   bool _disposed = false;
+
+  /// True when an external reference caption track (for example from a WebView
+  /// `<video>` element) is available for timing alignment.
+  bool get hasExternalReference =>
+      _externalReference != null && _externalReference!.cues.length >= 20;
 
   /// Starts over for a new video or mirror.
   void reset() {
@@ -123,6 +129,7 @@ class SubtitleSession extends ChangeNotifier {
     _document = SubtitleDocument.empty;
     _samples = null;
     _film = null;
+    _externalReference = null;
     _phase = SyncPhase.idle;
     _progress = 0;
     _tell();
@@ -199,14 +206,62 @@ class SubtitleSession extends ChangeNotifier {
     }
     if (_active == null || !autoSync) return;
     final playing = await video();
-    if (_gone(run) || playing == null) return;
-    final matched = await sync(playing);
+    if (_gone(run)) return;
+    final bool matched;
+    if (playing != null) {
+      matched = await sync(playing);
+    } else if (_externalReference != null && _externalReference!.cues.length >= 20) {
+      matched = await syncWithReference(_externalReference!);
+    } else {
+      return;
+    }
     // A file found by name alone that the sound speaks against is most likely
     // another film's. Showing nothing is better; it stays in the list.
     final shown = _active;
     if (!matched && shown != null && shown.subtitle.byName && (shown.match?.unlikely ?? false)) {
       turnOff();
     }
+  }
+
+  /// Stores a reference caption timeline from the playing video (for example a
+  /// WebView `<video>`'s text track) and aligns the active subtitle against it.
+  Future<bool> syncWithReference(
+    SubtitleDocument reference, {
+    bool onlyActive = false,
+  }) async {
+    if (reference.cues.length < 20) return false;
+    _externalReference = reference;
+    final start = _active;
+    if (start == null) return false;
+    final run = ++_run;
+    _running?.cancel();
+    _running = null;
+
+    final language = start.subtitle.languageCode;
+    final rivals = onlyActive
+        ? [start]
+        : [
+            start,
+            ..._inLanguage(language).where((c) => !identical(c, start)),
+          ].take(_compared).toList();
+    _progress = 0.5;
+    _set(SyncPhase.listening);
+
+    final docs = await Future.wait(rivals.map(_documentOf));
+    if (_gone(run)) return false;
+    final files = [
+      for (var i = 0; i < rivals.length; i++)
+        if (docs[i] != null) (choice: rivals[i], doc: docs[i]!),
+    ];
+    final matched = await _pick(
+      files,
+      [SubtitleSync.fromDocument(reference)],
+      pieces: true,
+      run: run,
+    );
+    if (_gone(run)) return false;
+    _set(matched ? SyncPhase.synced : SyncPhase.unverified);
+    return matched;
   }
 
   /// Compares the files with the sound of [video]. [wholeFilm] listens to

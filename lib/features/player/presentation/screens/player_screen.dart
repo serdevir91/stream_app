@@ -39,6 +39,7 @@ import '../../../../core/settings/app_settings.dart';
 import '../../data/repositories/watch_history_repository.dart';
 import '../widgets/playback_bridge.dart';
 import '../widgets/player_controls.dart';
+import '../widgets/webview_playback_bridge.dart';
 import '../subtitles/subtitle_panel.dart';
 import '../subtitles/subtitle_session.dart';
 import '../../../../core/player/player_device.dart';
@@ -117,11 +118,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   static const MethodChannel _androidWebViewChannel = MethodChannel(
     'stream_app/android_webview',
   );
+  static final Map<int, void Function(String payload)> _androidBridgeListeners =
+      {};
+  static bool _androidChannelHooked = false;
+  static String? _embedBridgeScriptTemplate;
 
   Player? _player;
   VideoController? _videoController;
   WebViewController? _embedWebViewController;
   windows_webview.WebviewController? _windowsEmbedController;
+  WebViewPlaybackBridge? _webBridge;
+  int? _androidWebViewId;
+  bool _useSitePlayer = false;
+  SubtitleDocument? _webReferenceSubtitles;
   bool _isDirectLink = true;
   bool _isDisposed = false;
   bool _isLoading = true;
@@ -230,7 +239,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   }
   /// Opens adaptive streams in the quality chosen in Settings.
   Future<void> _applyPreferredQuality(PlaybackBridge bridge, int height) async {
-    for (var i = 0; i < 20 && identical(bridge, _bridge) && !_isDisposed; i++) {
+    for (var i = 0;
+        i < 20 &&
+            (identical(bridge, _bridge) || identical(bridge, _webBridge)) &&
+            !_isDisposed;
+        i++) {
       if (bridge.state.value.duration > Duration.zero) {
         try {
           await bridge.preferHeight(height);
@@ -766,6 +779,30 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   void _onSubtitles() {
     if (_isDisposed || !mounted) return;
     final doc = _subs.document;
+    if (!_isDirectLink) {
+      if (identical(doc, _embedCaptions) &&
+          _activeOnlineSubtitle == _subs.active?.subtitle) {
+        return;
+      }
+      setState(() {
+        _embedCaptions = doc;
+        _activeOnlineSubtitle = _subs.active?.subtitle;
+        _embedSubtitlesEnabled = doc.isNotEmpty;
+        _embedCaptionText = '';
+        _subtitleScale = 1.0;
+        _subtitleScaleChecked = _subs.synced;
+        _subtitleDelaySeconds = _subs.synced
+            ? 0
+            : SubtitlePrefs.offsetFor(widget.mediaId) ??
+                  _settings.defaultSubtitleOffset;
+      });
+      if (doc.isNotEmpty) {
+        unawaited(_webBridge?.disablePageSubtitles());
+        unawaited(_disableEmbedProviderSubtitles());
+      }
+      _startEmbedSubtitleTimer();
+      return;
+    }
     if (identical(doc, _parsedCaptions)) return;
     setState(() {
       _parsedCaptions = doc;
@@ -786,6 +823,49 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   }
 
   SubtitleControls _subtitleControls() {
+    if (!_isDirectLink) {
+      final pageTracks = _webBridge?.subtitleTracks ?? const [];
+      return SubtitleControls(
+        session: _subs,
+        language: widget.subtitleLanguage,
+        canSearch: widget.mediaId.isNotEmpty,
+        canAutoSync: _subs.hasExternalReference,
+        offset: _subtitleDelaySeconds,
+        onOffset: _updateSubtitleDelay,
+        onOff: () {
+          _subs.turnOff();
+          unawaited(_webBridge?.disablePageSubtitles());
+          setState(() {
+            _embedSubtitlesEnabled = false;
+            _embedCaptionText = '';
+          });
+        },
+        onSelect: (c) => unawaited(_pickSubtitle(c)),
+        onSync: ({required wholeFilm}) => unawaited(() async {
+          final refDoc = _webReferenceSubtitles;
+          if (refDoc != null) {
+            await _subs.syncWithReference(refDoc);
+          }
+        }()),
+        onFind: (language) => unawaited(_subs.find(language)),
+        onAddFile: () => unawaited(_addSubtitleFile()),
+        embedded: [
+          for (final t in pageTracks)
+            EmbeddedTrack(
+              label: t.label,
+              selected: t.selected && _subs.active == null,
+              onSelect: () {
+                _subs.turnOff();
+                setState(() {
+                  _embedSubtitlesEnabled = false;
+                  _embedCaptionText = '';
+                });
+                unawaited(_webBridge?.selectSubtitleTrack(t.id));
+              },
+            ),
+        ],
+      );
+    }
     final tracks = (_player?.state.tracks.subtitle ?? const <SubtitleTrack>[])
         .where((t) => t.id != 'auto' && t.id != 'no')
         .toList();
@@ -829,6 +909,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(ref.read(appTextProvider).t('sub_file_failed'))),
         );
+      }
+      return;
+    }
+    if (!_isDirectLink) {
+      final refDoc = _webReferenceSubtitles;
+      if (choice.match == null &&
+          _settings.autoSyncSubtitles &&
+          refDoc != null &&
+          identical(_subs.active, choice)) {
+        await _subs.syncWithReference(refDoc, onlyActive: true);
       }
       return;
     }
@@ -1098,7 +1188,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   void _startEmbedSubtitleTimer() {
     _embedSubtitleTimer?.cancel();
     if (_embedCaptions.isEmpty) return;
-    _embedSubtitleTimer = Timer.periodic(const Duration(milliseconds: 250), (
+    _embedSubtitleTimer = Timer.periodic(const Duration(milliseconds: 80), (
       _,
     ) {
       if (_embedSubtitleTickRunning || _isDisposed || _isDirectLink) {
@@ -1116,8 +1206,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         if (mounted) _embedCaptionText = '';
         return;
       }
-      final positionMs = await _getEmbedVideoPositionMs();
-      final position = Duration(milliseconds: positionMs);
+      final webBridge = _webBridge;
+      final Duration position;
+      if (webBridge != null && webBridge.hasVideo.value) {
+        position = webBridge.interpolatedPosition;
+        final dur = webBridge.state.value.duration;
+        if (dur > Duration.zero) _maybeDetectSubtitleScale(dur);
+      } else {
+        final positionMs = await _getEmbedVideoPositionMs();
+        position = Duration(milliseconds: positionMs);
+      }
       final nextText = _captionTextAt(position);
       if (mounted) _embedCaptionText = nextText;
     } catch (_) {
@@ -1435,6 +1533,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       _vlcViewController?.stop();
     } catch (_) {}
     _directSubtitleTimer?.cancel();
+    try {
+      _webBridge?.pause();
+    } catch (_) {}
     try {
       _embedWebViewController?.loadRequest(Uri.parse('about:blank'));
     } catch (_) {}
@@ -1924,11 +2025,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       if (!mounted) {
         return;
       }
-      // Keep the controls up while paused.
-      final b = _bridge;
-      if (b != null &&
-          _isDirectLink &&
-          (_panelOpen || !b.state.value.playing)) {
+      // Keep the controls up while paused or a panel is open.
+      final b = _isDirectLink
+          ? _bridge
+          : (!_useSitePlayer && (_webBridge?.hasVideo.value ?? false)
+              ? _webBridge
+              : null);
+      if (b != null && (_panelOpen || !b.state.value.playing)) {
         _armControlsAutoHide();
         return;
       }
@@ -2131,6 +2234,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
 
     _playingVideo = null;
     _subs.reset();
+    _disposeWebBridge();
+    _useSitePlayer = false;
     _connectionLost = false;
     _lastGoodMs = 0;
     final previousPlayer = _player;
@@ -2266,7 +2371,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       });
       _initializeEmbedPlayer(urlWithTime, startAtMs: resumeMs);
       _startProgressAutosave();
-      unawaited(_attachOnlineSubtitleToEmbed(streamUrl, urlWithTime));
+      unawaited(_startEmbedSubtitles(urlWithTime));
     }
 
     if (provider != null && provider.isNotEmpty) {
@@ -2656,6 +2761,145 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     } catch (_) {}
   }
 
+  Future<void> _startEmbedSubtitles(String expectedEmbedUrl) async {
+    if (_isDisposed || _isDirectLink || _embedUrl != expectedEmbedUrl) return;
+    final settings = ref.read(appSettingsProvider);
+    if (!settings.autoSelectSubtitle) return;
+    await _subs.start(
+      {widget.subtitleLanguage, 'en'}.toList(),
+      autoSync: settings.autoSyncSubtitles,
+      video: () async => null,
+    );
+  }
+
+  static void _ensureAndroidBridgeHandler() {
+    if (_androidChannelHooked) return;
+    _androidChannelHooked = true;
+    _androidWebViewChannel.setMethodCallHandler((call) async {
+      if (call.method != 'onPlayerMessage') return;
+      final args = call.arguments;
+      if (args is! Map) return;
+      final id = (args['webViewIdentifier'] as num?)?.toInt();
+      final payload = args['payload']?.toString();
+      if (id == null || payload == null) return;
+      _androidBridgeListeners[id]?.call(payload);
+    });
+  }
+
+  Future<String> _loadEmbedBridgeScript(int startAtMs) async {
+    _embedBridgeScriptTemplate ??= await rootBundle.loadString(
+      'assets/player/embed_bridge.js',
+    );
+    final startSec = startAtMs > 0 ? (startAtMs / 1000.0).toStringAsFixed(2) : '0';
+    return _embedBridgeScriptTemplate!.replaceAll('__START_AT_SEC__', startSec);
+  }
+
+  void _disposeWebBridge() {
+    final oldId = _androidWebViewId;
+    _androidWebViewId = null;
+    if (oldId != null) {
+      _androidBridgeListeners.remove(oldId);
+      unawaited(
+        _androidWebViewChannel
+            .invokeMethod<bool>('detachWebViewPlayer', {'webViewIdentifier': oldId})
+            .catchError((_) => false),
+      );
+    }
+    final old = _webBridge;
+    _webBridge = null;
+    _webReferenceSubtitles = null;
+    if (old != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        try {
+          old.dispose();
+        } catch (_) {}
+      });
+    }
+  }
+
+  WebViewPlaybackBridge _createWebBridge({
+    WebViewController? webController,
+    windows_webview.WebviewController? windowsController,
+  }) {
+    _disposeWebBridge();
+    _useSitePlayer = false;
+    var wasPlaying = false;
+    late final WebViewPlaybackBridge bridge;
+    bridge = WebViewPlaybackBridge(
+      sendCommand: (cmd, {bool broadcast = false}) async {
+        final encoded = jsonEncode(cmd);
+        final id = _androidWebViewId;
+        if (defaultTargetPlatform == TargetPlatform.android && id != null) {
+          try {
+            final ok = await _androidWebViewChannel.invokeMethod<bool>(
+              'sendWebViewCommand',
+              <String, Object?>{
+                'webViewIdentifier': id,
+                'command': encoded,
+                'broadcast': broadcast,
+              },
+            );
+            if (ok == true) return;
+          } catch (_) {}
+        }
+        final js =
+            'window.__streamAppHandleCommand && window.__streamAppHandleCommand(${jsonEncode(encoded)});';
+        try {
+          await (webController ?? _embedWebViewController)?.runJavaScript(js);
+        } catch (_) {}
+        try {
+          await (windowsController ?? _windowsEmbedController)?.executeScript(js);
+        } catch (_) {}
+      },
+      onReferenceSubtitles: (refDoc) {
+        if (_isDisposed || !identical(_webBridge, bridge)) return;
+        _webReferenceSubtitles = refDoc;
+        if (_settings.autoSyncSubtitles) {
+          unawaited(_subs.syncWithReference(refDoc));
+        }
+      },
+      onStateReported: (pos, dur, playing) {
+        if (_isDisposed || !identical(_webBridge, bridge)) return;
+        _embedTimeupdateSeen = true;
+        _lastEmbedPositionMs = pos.inMilliseconds;
+        _embedPositionOffsetMs = pos.inMilliseconds;
+        if (dur > Duration.zero) {
+          _lastEmbedDurationMs = dur.inMilliseconds;
+        }
+        _embedWatchStopwatch.reset();
+        if (playing) {
+          _embedWatchStopwatch.start();
+        } else {
+          _embedWatchStopwatch.stop();
+        }
+        if (wasPlaying && !playing) {
+          unawaited(_saveProgress());
+        }
+        wasPlaying = playing;
+      },
+    );
+    bridge.hasVideo.addListener(() {
+      if (_isDisposed || !mounted || !identical(_webBridge, bridge)) return;
+      if (bridge.hasVideo.value) {
+        unawaited(bridge.setFit(_videoFit));
+        if (_embedCaptions.isNotEmpty && _embedSubtitlesEnabled) {
+          unawaited(bridge.disablePageSubtitles());
+        }
+        final prefH = _settings.preferredHeight;
+        if (prefH != null) {
+          unawaited(_applyPreferredQuality(bridge, prefH));
+        }
+      }
+      setState(() {});
+    });
+    bridge.tracksChanged.addListener(() {
+      if (_isDisposed || !mounted || !identical(_webBridge, bridge)) return;
+      setState(() {});
+    });
+    _webBridge = bridge;
+    return bridge;
+  }
+
   Future<void> _initializeEmbedPlayer(String url, {int startAtMs = 0}) async {
     const userAgent =
         'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
@@ -2685,16 +2929,26 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       _embedWatchStopwatch.reset();
       _embedWatchStopwatch.start();
 
+      final bridgeScript = await _loadEmbedBridgeScript(startAtMs);
+
       if (defaultTargetPlatform == TargetPlatform.windows) {
         final controller = windows_webview.WebviewController();
         await controller.initialize();
         await controller.setPopupWindowPolicy(
           windows_webview.WebviewPopupWindowPolicy.deny,
         );
-        await _addWindowsDocumentStartScript(uri, controller, startAtMs);
+        final bridge = _createWebBridge(windowsController: controller);
+        await _addWindowsDocumentStartScript(
+          uri,
+          controller,
+          startAtMs,
+          bridgeScript: bridgeScript,
+        );
 
         controller.webMessage.listen((dynamic message) {
-          _handleEmbedMessage(message);
+          if (!bridge.handleMessage(message)) {
+            _handleEmbedMessage(message);
+          }
         });
 
         await controller.loadUrl(uri.toString());
@@ -2717,6 +2971,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
 
       final attemptId = ++_embedLoadAttempt;
       final controller = WebViewController();
+      final bridge = _createWebBridge(webController: controller);
+      var androidDocStartActive = false;
+
+      final platformController = controller.platform;
+      if (platformController is AndroidWebViewController) {
+        await platformController.setMediaPlaybackRequiresUserGesture(false);
+      }
+
       controller
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
         ..setBackgroundColor(Colors.black)
@@ -2724,7 +2986,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         ..addJavaScriptChannel(
           'StreamAppChannel',
           onMessageReceived: (JavaScriptMessage message) {
-            _handleEmbedMessage(message.message);
+            if (!bridge.handleMessage(message.message)) {
+              _handleEmbedMessage(message.message);
+            }
           },
         )
         ..setNavigationDelegate(
@@ -2760,6 +3024,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
                 return;
               }
               unawaited(_injectEmbedAntiPopupScript(controller));
+              if (!androidDocStartActive) {
+                unawaited(controller.runJavaScript(bridgeScript).catchError((_) {}));
+              }
               unawaited(_injectUniversalEmbedTrackingScript(controller, startAtMs));
               unawaited(
                 _syncEmbedSubtitleLanguage(uri, webController: controller),
@@ -2797,6 +3064,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         );
 
       _startEmbedTimeoutGuard(attemptId);
+      androidDocStartActive = await _attachAndroidWebViewBridge(
+        controller,
+        bridge,
+        bridgeScript,
+      );
       await _addAndroidDocumentStartScript(uri, controller, startAtMs);
       await controller.loadRequest(uri);
 
@@ -2817,16 +3089,51 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     }
   }
 
+  Future<bool> _attachAndroidWebViewBridge(
+    WebViewController controller,
+    WebViewPlaybackBridge bridge,
+    String bridgeScript,
+  ) async {
+    if (defaultTargetPlatform != TargetPlatform.android) return false;
+    final platformController = controller.platform;
+    if (platformController is! AndroidWebViewController) return false;
+    final id = platformController.webViewIdentifier;
+    _androidWebViewId = id;
+    _ensureAndroidBridgeHandler();
+    _androidBridgeListeners[id] = (payload) {
+      if (!_isDisposed && identical(_webBridge, bridge)) {
+        bridge.handleMessage(payload);
+      }
+    };
+    try {
+      final res = await _androidWebViewChannel.invokeMethod<dynamic>(
+        'attachWebViewPlayer',
+        <String, Object?>{
+          'webViewIdentifier': id,
+          'script': bridgeScript,
+        },
+      );
+      if (res is Map) {
+        return res['docStart'] == true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   Future<void> _addWindowsDocumentStartScript(
     Uri entryUri,
     windows_webview.WebviewController controller,
-    int startAtMs,
-  ) async {
+    int startAtMs, {
+    String? bridgeScript,
+  }) async {
     try {
       // Inject anti-popup and overlay click bypass script for Windows WebViews
       await controller.addScriptToExecuteOnDocumentCreated(
         _getAntiPopupScript(),
       );
+      if (bridgeScript != null) {
+        await controller.addScriptToExecuteOnDocumentCreated(bridgeScript);
+      }
       await controller.addScriptToExecuteOnDocumentCreated(
         _buildUniversalEmbedTrackingScript(startAtMs),
       );
@@ -3679,6 +3986,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     }
     _bridge?.dispose();
     _bridge = null;
+    _disposeWebBridge();
     _subs
       ..removeListener(_onSubtitles)
       ..dispose();
@@ -3767,11 +4075,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
                 const SubtitleViewConfiguration(visible: false),
           )
         : const SizedBox();
+    final webControlsActive = !_isDirectLink &&
+        !_useSitePlayer &&
+        (_webBridge?.hasVideo.value ?? false);
     final shouldBlockPlaybackSurfacePointer =
-        _showOverlayControls &&
         !_isLoading &&
         errorMessage == null &&
-        _isDirectLink;
+        ((_isDirectLink && _showOverlayControls) || webControlsActive);
     final renderedContent = shouldBlockPlaybackSurfacePointer
         ? AbsorbPointer(absorbing: true, child: content)
         : content;
@@ -3820,7 +4130,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
 
   Widget _buildPlayerStack(Widget renderedContent) {
     final text = ref.watch(appTextProvider);
-    final bridge = _isDirectLink ? _currentBridge() : null;
+    final bridge = _isDirectLink
+        ? _currentBridge()
+        : (!_useSitePlayer && (_webBridge?.hasVideo.value ?? false)
+            ? _webBridge
+            : null);
     final useNewControls = bridge != null &&
         !_isLoading &&
         _errorMessageKey == null &&
@@ -3864,7 +4178,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
                 Navigator.of(context).maybePop();
               },
               fit: _videoFit,
-              onFitChanged: (f) => setState(() => _videoFit = f),
+              onFitChanged: (f) {
+                setState(() => _videoFit = f);
+                if (!_isDirectLink) {
+                  unawaited(_webBridge?.setFit(f));
+                }
+              },
               subtitles: _subtitleControls(),
               onSources: _availableStreams.length > 1 ? _showMirrorSelectorSheet : null,
               onPip: _canPip
@@ -3874,9 +4193,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
                           bridge.videoSize ?? const Size(16, 9)));
                     }
                   : null,
-              onExternal: ExternalPlayerService.isSupported &&
+              onExternal: _isDirectLink &&
+                      ExternalPlayerService.isSupported &&
                       !(widget.localVideoPath ?? '').startsWith('content://')
                   ? () => unawaited(_pickExternalPlayer())
+                  : null,
+              onUseSitePlayer: !_isDirectLink
+                  ? () {
+                      setState(() {
+                        _useSitePlayer = true;
+                        _showOverlayControls = false;
+                      });
+                      unawaited(_webBridge?.useSitePlayer());
+                    }
                   : null,
               onRotate: (defaultTargetPlatform == TargetPlatform.android ||
                       defaultTargetPlatform == TargetPlatform.iOS)
@@ -3994,39 +4323,85 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
             top: 10,
             right: 12,
             child: SafeArea(
-              child: Material(
-                color: Colors.black.withValues(alpha: 0.65),
-                borderRadius: BorderRadius.circular(20),
-                elevation: 3,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: () {
-                    setState(() {
-                      _showOverlayControls = true;
-                    });
-                    _armControlsAutoHide();
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.dns_rounded, color: Colors.blueAccent, size: 16),
-                        const SizedBox(width: 5),
-                        Text(
-                          _currentMirrorName?.replaceAll('VidBox - ', '') ?? 'Mirror',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_useSitePlayer && (_webBridge?.hasVideo.value ?? false)) ...[
+                    Material(
+                      color: Colors.black.withValues(alpha: 0.72),
+                      borderRadius: BorderRadius.circular(20),
+                      elevation: 3,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () {
+                          setState(() {
+                            _useSitePlayer = false;
+                            _showOverlayControls = true;
+                          });
+                          unawaited(_webBridge?.useAppPlayer());
+                          _armControlsAutoHide();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.play_circle_fill_rounded,
+                                color: Theme.of(context).colorScheme.primary,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                text.t('use_app_player'),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 4),
-                        const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white70, size: 16),
-                      ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Material(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(20),
+                    elevation: 3,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () {
+                        setState(() {
+                          _showOverlayControls = true;
+                        });
+                        _armControlsAutoHide();
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.dns_rounded, color: Colors.blueAccent, size: 16),
+                            const SizedBox(width: 5),
+                            Text(
+                              _currentMirrorName?.replaceAll('VidBox - ', '') ?? 'Mirror',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white70, size: 16),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
           ),

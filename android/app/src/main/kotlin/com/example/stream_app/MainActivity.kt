@@ -11,6 +11,8 @@ import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Parcelable
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -18,12 +20,14 @@ import android.util.Rational
 import java.io.File
 import android.webkit.WebView
 import androidx.core.content.FileProvider
+import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugins.webviewflutter.WebViewFlutterAndroidExternalApi
+import org.json.JSONObject
 
 class MainActivity : FlutterActivity() {
     private val androidWebViewChannel = "stream_app/android_webview"
@@ -31,6 +35,10 @@ class MainActivity : FlutterActivity() {
     private val externalPlayerChannel = "stream_app/external_player"
     private val playerDeviceChannel = "stream_app/player_device"
     private var playerDevice: MethodChannel? = null
+    private var androidWebView: MethodChannel? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val webViewActiveProxies = mutableMapOf<Long, JavaScriptReplyProxy>()
+    private val webViewAllProxies = mutableMapOf<Long, MutableMap<String, JavaScriptReplyProxy>>()
     private val externalPlayerRequest = 4711
     private val pickVideoRequest = 4712
     private var pendingPick: MethodChannel.Result? = null
@@ -102,8 +110,8 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, androidWebViewChannel)
-            .setMethodCallHandler { call, result ->
+        androidWebView = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, androidWebViewChannel).apply {
+            setMethodCallHandler { call, result ->
                 when (call.method) {
                     "addDocumentStartScript" -> {
                         val identifier = call.argument<Number>("webViewIdentifier")?.toLong()
@@ -134,9 +142,135 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
 
+                    "attachWebViewPlayer" -> {
+                        val identifier = call.argument<Number>("webViewIdentifier")?.toLong()
+                        val script = call.argument<String>("script")
+
+                        if (identifier == null || script.isNullOrBlank()) {
+                            result.error(
+                                "bad_args",
+                                "webViewIdentifier and script are required",
+                                null,
+                            )
+                            return@setMethodCallHandler
+                        }
+
+                        val webView: WebView? =
+                            WebViewFlutterAndroidExternalApi.getWebView(flutterEngine, identifier)
+                        if (webView == null) {
+                            result.error("webview_not_found", "WebView not found", null)
+                            return@setMethodCallHandler
+                        }
+
+                        var listenerAttached = false
+                        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+                            try {
+                                WebViewCompat.removeWebMessageListener(webView, "__streamAppPlayer")
+                            } catch (_: Exception) {
+                            }
+                            WebViewCompat.addWebMessageListener(
+                                webView,
+                                "__streamAppPlayer",
+                                setOf("*"),
+                            ) { _, message, _, _, replyProxy ->
+                                val payload = message.data ?: return@addWebMessageListener
+                                var frameId = "main"
+                                var msgType = ""
+                                try {
+                                    val json = JSONObject(payload)
+                                    frameId = json.optString("frameId", "main")
+                                    msgType = json.optString("type", "")
+                                } catch (_: Exception) {
+                                }
+                                mainHandler.post {
+                                    val proxies = webViewAllProxies.getOrPut(identifier) { mutableMapOf() }
+                                    proxies[frameId] = replyProxy
+                                    if (msgType == "state" || msgType == "referenceCues") {
+                                        webViewActiveProxies[identifier] = replyProxy
+                                    }
+                                    androidWebView?.invokeMethod(
+                                        "onPlayerMessage",
+                                        mapOf(
+                                            "webViewIdentifier" to identifier,
+                                            "payload" to payload,
+                                        ),
+                                    )
+                                }
+                            }
+                            listenerAttached = true
+                        }
+
+                        var docStartAttached = false
+                        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                            WebViewCompat.addDocumentStartJavaScript(webView, script, setOf("*"))
+                            docStartAttached = true
+                        }
+
+                        result.success(
+                            mapOf(
+                                "docStart" to docStartAttached,
+                                "webMessageListener" to listenerAttached,
+                            ),
+                        )
+                    }
+
+                    "sendWebViewCommand" -> {
+                        val identifier = call.argument<Number>("webViewIdentifier")?.toLong()
+                        val command = call.argument<String>("command")
+                        val broadcast = call.argument<Boolean>("broadcast") ?: false
+
+                        if (identifier == null || command.isNullOrBlank()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+
+                        var sent = false
+                        if (broadcast) {
+                            val proxies = webViewAllProxies[identifier]?.values?.toList().orEmpty()
+                            for (proxy in proxies) {
+                                try {
+                                    proxy.postMessage(command)
+                                    sent = true
+                                } catch (_: Exception) {
+                                }
+                            }
+                        } else {
+                            val active = webViewActiveProxies[identifier]
+                            if (active != null) {
+                                try {
+                                    active.postMessage(command)
+                                    sent = true
+                                } catch (_: Exception) {
+                                    webViewActiveProxies.remove(identifier)
+                                }
+                            }
+                            if (!sent) {
+                                val proxies = webViewAllProxies[identifier]?.values?.toList().orEmpty()
+                                for (proxy in proxies) {
+                                    try {
+                                        proxy.postMessage(command)
+                                        sent = true
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                            }
+                        }
+                        result.success(sent)
+                    }
+
+                    "detachWebViewPlayer" -> {
+                        val identifier = call.argument<Number>("webViewIdentifier")?.toLong()
+                        if (identifier != null) {
+                            webViewActiveProxies.remove(identifier)
+                            webViewAllProxies.remove(identifier)
+                        }
+                        result.success(true)
+                    }
+
                     else -> result.notImplemented()
                 }
             }
+        }
     }
 
     private val audio get() = getSystemService(Context.AUDIO_SERVICE) as AudioManager

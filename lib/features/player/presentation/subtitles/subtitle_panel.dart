@@ -27,6 +27,7 @@ class SubtitleControls {
     required this.onAddFile,
     required this.language,
     this.canSearch = true,
+    this.canAutoSync = true,
     this.embedded = const [],
   });
 
@@ -42,6 +43,7 @@ class SubtitleControls {
   final VoidCallback onAddFile;
   final String language;
   final bool canSearch;
+  final bool canAutoSync;
   final List<EmbeddedTrack> embedded;
 
   bool get isOn => session.active != null || embedded.any((t) => t.selected);
@@ -223,7 +225,7 @@ class _SubtitlePanelState extends State<SubtitlePanel> {
                   ),
                 ],
               ),
-              if (!busy)
+              if (!busy && c.canAutoSync)
                 Wrap(
                   spacing: 4,
                   children: [
