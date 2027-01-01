@@ -23,7 +23,8 @@ GitHub Releases (not on Play). Repo: `serdevir91/stream_app`.
   out of sync and Continue watching. Android files come through `MainActivity.pickVideo`
   (content URI); `file_picker` would copy the whole film to the cache.
 - Brand: `python3 tool/brand.py` draws the mark and writes every icon; do not edit the
-  PNGs. `core/widgets/brand.dart` has `BrandMark` and `SplashGate`; first-start dialogs
+  PNGs. `core/widgets/brand.dart` has `BrandMark` and `SplashGate` (no
+  "ERDEVIR LABS" line in this app, owner 2027-01-01); first-start dialogs
   wait for `SplashGate.gone(context)`. Colours: `AppColors`; font: Figtree (bundled, OFL).
 - `lib/core/player/` — external player channel (`stream_app/external_player`),
   local proxy/subtitle server.

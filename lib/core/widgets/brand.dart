@@ -21,7 +21,7 @@ class BrandMark extends StatelessWidget {
       );
 }
 
-/// Opening screen: the mark slides in as one flow, the studio name below.
+/// Opening screen: the mark slides in as one flow.
 /// It covers the home screen, which is already loading behind it.
 class SplashGate extends StatefulWidget {
   const SplashGate({super.key, required this.child});
@@ -84,41 +84,19 @@ class _SplashGateState extends State<SplashGate> with SingleTickerProviderStateM
               animation: _c,
               builder: (context, _) {
                 final flow = at(0, 0.45, Curves.easeOutCubic);
-                final name = at(0.25, 0.55, Curves.easeOut);
                 return IgnorePointer(
                   child: Opacity(
                     opacity: 1 - at(0.82, 1, Curves.easeIn),
                     child: ColoredBox(
                       color: AppColors.ink,
-                      child: Stack(
-                        children: [
-                          Center(
-                            child: ClipRect(
-                              clipper: _Reveal(flow),
-                              child: Transform.translate(
-                                offset: Offset(-36 * (1 - flow), 0),
-                                child: const BrandMark(size: 148),
-                              ),
-                            ),
+                      child: Center(
+                        child: ClipRect(
+                          clipper: _Reveal(flow),
+                          child: Transform.translate(
+                            offset: Offset(-36 * (1 - flow), 0),
+                            child: const BrandMark(size: 148),
                           ),
-                          Align(
-                            alignment: const Alignment(0, 0.86),
-                            child: Opacity(
-                              opacity: name,
-                              child: const Text(
-                                'ERDEVIR LABS',
-                                style: TextStyle(
-                                  fontFamily: AppTheme.font,
-                                  color: Color(0xFF9CA4B5),
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 4,
-                                  decoration: TextDecoration.none,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),

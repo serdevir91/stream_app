@@ -313,7 +313,7 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('splash shows the studio name, then leaves', (tester) async {
+  testWidgets('splash shows the mark without a studio name, then leaves', (tester) async {
     var gone = false;
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.forMode('dark'),
@@ -325,11 +325,12 @@ void main() {
       ),
     ));
     await tester.pump(const Duration(milliseconds: 900));
-    expect(find.text('ERDEVIR LABS'), findsOneWidget);
+    expect(find.byType(BrandMark), findsOneWidget);
+    expect(find.text('ERDEVIR LABS'), findsNothing);
     expect(gone, isFalse);
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
-    expect(find.text('ERDEVIR LABS'), findsNothing);
+    expect(find.byType(BrandMark), findsNothing);
     expect(find.text('app'), findsOneWidget);
     expect(gone, isTrue);
   });

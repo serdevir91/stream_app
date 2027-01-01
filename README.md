@@ -34,14 +34,14 @@ Titles are invented. Pictures: *Tears of Steel*, (CC) Blender Foundation, mango.
 
 ## Download
 
-### Android (v1.0.32)
+### Android (v1.0.33)
 
 | Architecture | File | Size |
 |-------------|------|------|
-| Universal (All Devices) | [app-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.32/app-release.apk) | ~244 MB |
-| ARM64 (most devices) | [app-arm64-v8a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.32/app-arm64-v8a-release.apk) | ~81 MB |
-| ARM 32-bit (older devices) | [app-armeabi-v7a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.32/app-armeabi-v7a-release.apk) | ~75 MB |
-| x86_64 (emulators) | [app-x86_64-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.32/app-x86_64-release.apk) | ~94 MB |
+| Universal (All Devices) | [app-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.33/app-release.apk) | ~244 MB |
+| ARM64 (most devices) | [app-arm64-v8a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.33/app-arm64-v8a-release.apk) | ~81 MB |
+| ARM 32-bit (older devices) | [app-armeabi-v7a-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.33/app-armeabi-v7a-release.apk) | ~75 MB |
+| x86_64 (emulators) | [app-x86_64-release.apk](https://github.com/serdevir91/stream_app/releases/download/v1.0.33/app-x86_64-release.apk) | ~94 MB |
 
 > Most modern phones use ARM64. If unsure, download the Universal or ARM64 version.
 >
