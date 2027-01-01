@@ -17,6 +17,7 @@ import 'core/subtitles/subtitle_prefs.dart';
 import 'core/settings/app_settings_provider.dart';
 import 'features/sources/data/repositories/sources_repository.dart';
 
+import 'core/widgets/brand.dart';
 import 'features/home/presentation/screens/home_screen.dart';
 import 'features/library/data/repositories/library_repository.dart';
 import 'features/library/data/repositories/watched_repository.dart';
@@ -121,7 +122,7 @@ class MyApp extends ConsumerWidget {
         value: AppTheme.overlayStyle(Theme.of(context).brightness),
         child: child ?? const SizedBox.shrink(),
       ),
-      home: const HomeScreen(),
+      home: const SplashGate(child: HomeScreen()),
     );
   }
 }

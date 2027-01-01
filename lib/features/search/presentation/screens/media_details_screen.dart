@@ -25,6 +25,9 @@ import '../../../anime/presentation/providers/anime_providers.dart';
 import '../../../../core/player/external_player_service.dart';
 import '../../../downloads/domain/stream_download_extras.dart';
 import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../widgets/details_parts.dart';
+import '../../../../core/widgets/ui_kit.dart';
 
 typedef EpisodeTarget = ({int season, int episode});
 
@@ -338,36 +341,6 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
     return (season: season, episode: episode);
   }
 
-  EpisodeTarget? _previousEpisodeTarget(
-    List<Season> seasons,
-    EpisodeTarget current,
-  ) {
-    final orderedSeasons = [...seasons]
-      ..sort((a, b) => a.seasonNumber.compareTo(b.seasonNumber));
-    final currentIndex = orderedSeasons.indexWhere(
-      (season) => season.seasonNumber == current.season,
-    );
-    if (currentIndex == -1) {
-      return current.episode > 1
-          ? (season: current.season, episode: current.episode - 1)
-          : null;
-    }
-
-    if (current.episode > 1) {
-      return (season: current.season, episode: current.episode - 1);
-    }
-
-    if (currentIndex == 0) {
-      return null;
-    }
-
-    final previousSeason = orderedSeasons[currentIndex - 1];
-    final previousEpisode = previousSeason.episodeCount > 0
-        ? previousSeason.episodeCount
-        : 1;
-    return (season: previousSeason.seasonNumber, episode: previousEpisode);
-  }
-
   EpisodeTarget? _nextEpisodeTarget(
     List<Season> seasons,
     EpisodeTarget current,
@@ -467,7 +440,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
     if (!mounted) return;
     final choice = await showModalBottomSheet<String>(
       context: context,
-      backgroundColor: const Color(0xFF16161E),
+      backgroundColor: AppColors.ink1,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
@@ -887,7 +860,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF161822),
+      backgroundColor: AppColors.ink1,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -901,7 +874,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
                   child: Row(
                     children: [
-                      const Icon(Icons.hub_rounded, color: Colors.redAccent, size: 24),
+                      const Icon(Icons.hub_rounded, color: AppColors.ember, size: 24),
                       const SizedBox(width: 10),
                       Text(
                         text.t('resolved_sources'),
@@ -932,11 +905,11 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
 
                       return ListTile(
                         leading: CircleAvatar(
-                          backgroundColor: Colors.redAccent.withValues(alpha: 0.2),
+                          backgroundColor: AppColors.ember.withValues(alpha: 0.2),
                           child: Text(
                             '${index + 1}',
                             style: const TextStyle(
-                              color: Colors.redAccent,
+                              color: AppColors.ember,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -958,7 +931,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                         ),
                         trailing: const Icon(
                           Icons.play_circle_fill,
-                          color: Colors.redAccent,
+                          color: AppColors.ember,
                           size: 32,
                         ),
                         onTap: () {
@@ -1020,13 +993,13 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
         child: Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: const Color(0xFF1B1B26),
+            color: AppColors.ink2,
             borderRadius: BorderRadius.circular(16),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const CircularProgressIndicator(color: Colors.cyanAccent),
+              const CircularProgressIndicator(color: AppColors.ember),
               const SizedBox(height: 16),
               Text(
                 isTr ? 'İndirme kaynakları taranıyor...' : 'Scanning download sources...',
@@ -1062,7 +1035,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(isTr ? 'İndirilebilir kaynak bulunamadı.' : 'No downloadable streams found.'),
-            backgroundColor: Colors.redAccent,
+            backgroundColor: AppColors.ember,
           ),
         );
       }
@@ -1074,7 +1047,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF161622),
+      backgroundColor: AppColors.ink1,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -1091,7 +1064,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.download_for_offline_rounded, color: Colors.cyanAccent, size: 22),
+                        const Icon(Icons.download_for_offline_rounded, color: AppColors.ember, size: 22),
                         const SizedBox(width: 8),
                         Text(
                           isTr ? 'İndirme Kalitesi Seçin (IDM)' : 'Select Download Quality',
@@ -1132,23 +1105,25 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                           leading: Container(
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
-                              color: Colors.cyanAccent.withValues(alpha: 0.15),
+                              color: AppColors.ember.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: const Icon(Icons.video_file_outlined, color: Colors.cyanAccent),
+                            child: const Icon(Icons.video_file_outlined, color: AppColors.ember),
                           ),
                           title: Text(
                             provider,
                             style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                           ),
                           subtitle: Text(
-                            'Kalite: $quality • ${isDirect ? "Doğrudan Akış" : "Harici Kaynak"}',
+                            isTr
+                                ? 'Kalite: $quality • ${isDirect ? "Doğrudan akış" : "Harici kaynak"}'
+                                : 'Quality: $quality • ${isDirect ? "Direct stream" : "External source"}',
                             style: const TextStyle(color: Colors.white60, fontSize: 12),
                           ),
                           trailing: Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                             decoration: BoxDecoration(
-                              color: Colors.cyanAccent,
+                              color: AppColors.ember,
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Text(
@@ -1231,7 +1206,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
           ElevatedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.cyanAccent,
+              backgroundColor: AppColors.ember,
               foregroundColor: Colors.black,
             ),
             child: Text(isTr ? 'Hepsini İndir' : 'Download All'),
@@ -1340,157 +1315,183 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
       ),
     );
 
+    final wide = MediaQuery.sizeOf(context).width >= 700;
+    final backdrop = item.backdropUrl ?? '';
+    final poster = item.posterUrl ?? '';
+    final art = (wide && backdrop.isNotEmpty) || poster.isEmpty
+        ? tmdbSized(backdrop, 'w1280')
+        : tmdbSized(poster, 'w780');
+
     return Scaffold(
-      backgroundColor: const Color(0xFF0F0F13),
       body: CustomScrollView(
         controller: _scrollController,
         slivers: [
-          // Hero AppBar with double gradient
+          // Artwork that melts into the page; the title waits in the bar.
           SliverAppBar(
-            expandedHeight: 320,
+            expandedHeight: wide ? 420 : MediaQuery.sizeOf(context).width * 0.98,
             pinned: true,
-            backgroundColor: const Color(0xFF0F0F13),
-            flexibleSpace: FlexibleSpaceBar(
-              background: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (item.backdropUrl != null || item.posterUrl != null)
-                    AppNetworkImage(
-                      item.backdropUrl ?? item.posterUrl!,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) =>
-                          const ColoredBox(color: Colors.black),
-                    )
-                  else
-                    const ColoredBox(color: Colors.black),
-                  // Top & bottom gradient overlays
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.black.withValues(alpha: 0.6),
-                          Colors.transparent,
-                          Colors.black.withValues(alpha: 0.4),
-                          const Color(0xFF0F0F13),
-                        ],
-                        stops: const [0.0, 0.3, 0.7, 1.0],
+            backgroundColor: context.bg,
+            flexibleSpace: LayoutBuilder(
+              builder: (context, box) {
+                final closed = MediaQuery.paddingOf(context).top + kToolbarHeight;
+                final bar = (1 - (box.maxHeight - closed) / 90).clamp(0.0, 1.0);
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (art.isNotEmpty)
+                      AppNetworkImage(
+                        art,
+                        fit: BoxFit.cover,
+                        alignment: Alignment.topCenter,
+                        errorBuilder: (_, _, _) => ColoredBox(color: context.cardHigh),
+                      )
+                    else
+                      ColoredBox(color: context.cardHigh),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.5),
+                            Colors.transparent,
+                            context.bg.withValues(alpha: 0),
+                            context.bg,
+                          ],
+                          stops: const [0.0, 0.28, 0.5, 1.0],
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
+                    ColoredBox(color: context.bg.withValues(alpha: bar)),
+                    Positioned(
+                      left: 60,
+                      right: 16,
+                      top: MediaQuery.paddingOf(context).top,
+                      height: kToolbarHeight,
+                      child: Opacity(
+                        opacity: bar,
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            item.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
 
-          // Main Header Info
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              padding: EdgeInsets.fromLTRB(wide ? 40 : 16, 0, wide ? 40 : 16, 32),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Title
                   Text(
                     item.title,
-                    style: const TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w900,
-                      color: Colors.white,
-                      letterSpacing: -0.5,
+                    style: TextStyle(
+                      fontSize: wide ? 44 : 34,
+                      fontWeight: FontWeight.w800,
+                      height: 1.05,
+                      letterSpacing: -1.1,
                     ),
                   ),
                   const SizedBox(height: 10),
-
-                  // Metadata Badges Row
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      // IMDb Rating Badge
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.amber.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.star_rounded, color: Colors.amber, size: 16),
-                            const SizedBox(width: 4),
-                            Text(
-                              (item.rating ?? mediaDetails?.rating)?.toStringAsFixed(1) ?? 'N/A',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.amber,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      // Content Type Pill
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.redAccent.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.redAccent.withValues(alpha: 0.4)),
-                        ),
-                        child: Text(
-                          text.t(item.type).toUpperCase(),
-                          style: const TextStyle(
-                            color: Colors.redAccent,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      // Release Date
-                      if (mediaDetails?.releaseDate != null && mediaDetails!.releaseDate!.isNotEmpty)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: Colors.white12),
-                          ),
-                          child: Text(
-                            mediaDetails.releaseDate!,
-                            style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      // Runtime
+                  DetailsFacts(
+                    rating: item.rating ?? mediaDetails?.rating,
+                    facts: [
+                      text.t(isTv ? 'series' : 'movie'),
+                      if ((mediaDetails?.releaseDate ?? '').isNotEmpty) mediaDetails!.releaseDate!,
                       if (mediaDetails?.runtimeMinutes != null)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: Colors.white12),
-                          ),
-                          child: Text(
-                            '${mediaDetails!.runtimeMinutes} ${text.t('minutes_suffix')}',
-                            style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
-                          ),
-                        ),
+                        '${mediaDetails!.runtimeMinutes} ${text.t('minutes_suffix')}',
                     ],
                   ),
+                  const SizedBox(height: 18),
 
-                  // Genres
+                  // Full width on a phone, a tidy block on a wide window.
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: Column(
+                      children: [
+                      if (isTv)
+                        _buildSeriesPlay(
+                          latestEpisodeProgress: latestEpisodeProgress,
+                          continueItem: continueItem,
+                          tvEpisodeHistory: tvEpisodeHistory,
+                          runtimeMinutes: mediaDetails?.runtimeMinutes,
+                        )
+                      else
+                        _buildMoviePlay(
+                          progress: latestMediaProgress,
+                          runtimeMinutes: mediaDetails?.runtimeMinutes,
+                        ),
+                      const SizedBox(height: 8),
+
+                      Row(
+                        children: [
+                          DetailsAction(
+                            icon: inLibrary ? Icons.check_rounded : Icons.add_rounded,
+                            label: text.t(inLibrary ? 'saved_to_list' : 'save_to_list'),
+                            color: inLibrary ? context.cs.primary : null,
+                            onTap: () async {
+                              final added = await ref.read(libraryProvider.notifier).toggle(item);
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    added ? text.t('added_to_library') : text.t('removed_from_library'),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                          DetailsAction(
+                            icon: isWatched ? Icons.check_circle_rounded : Icons.visibility_outlined,
+                            label: text.t(isWatched ? 'watched' : 'mark_as_watched'),
+                            color: isWatched ? AppColors.good : null,
+                            onTap: () async {
+                              final added = await ref.read(watchedProvider.notifier).toggle(item);
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    added ? text.t('added_to_watched') : text.t('removed_from_watched'),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                          if (!isTv)
+                            DetailsAction(
+                              icon: Icons.download_rounded,
+                              label: text.t('download'),
+                              onTap: () => _showDownloadQualityPicker(
+                                title: widget.mediaItem.title,
+                                mediaType: 'movie',
+                              ),
+                            ),
+                        ],
+                      ),
+                      ],
+                    ),
+                  ),
+
                   if (mediaDetails != null && mediaDetails.genres.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: mediaDetails.genres.map((genre) {
-                        return InkWell(
-                          onTap: () {
-                            Navigator.of(context).push(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final genre in mediaDetails.genres)
+                          ActionChip(
+                            label: Text(genre),
+                            onPressed: () => Navigator.of(context).push(
                               MaterialPageRoute(
                                 builder: (_) => CategoryMediaScreen(
                                   categoryKey: 'genre_$genre',
@@ -1498,330 +1499,23 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                                   crossAxisCount: 3,
                                 ),
                               ),
-                            );
-                          },
-                          borderRadius: BorderRadius.circular(20),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.05),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: Colors.white12),
-                            ),
-                            child: Text(
-                              genre,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Colors.grey.shade300,
-                                fontWeight: FontWeight.w500,
-                              ),
                             ),
                           ),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-
-                  const SizedBox(height: 16),
-
-                  // Main Action Row (Library & Watched Toggles)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final added = await ref.read(libraryProvider.notifier).toggle(item);
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  added ? text.t('added_to_library') : text.t('removed_from_library'),
-                                ),
-                              ),
-                            );
-                          },
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: BorderSide(
-                              color: inLibrary ? Colors.redAccent : Colors.white24,
-                            ),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                          icon: Icon(
-                            inLibrary ? Icons.bookmark_remove : Icons.bookmark_add_outlined,
-                            color: inLibrary ? Colors.redAccent : Colors.white,
-                          ),
-                          label: Text(
-                            inLibrary ? text.t('remove_from_library') : text.t('add_to_library'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: inLibrary ? Colors.redAccent : Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final added = await ref.read(watchedProvider.notifier).toggle(item);
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  added ? text.t('added_to_watched') : text.t('removed_from_watched'),
-                                ),
-                              ),
-                            );
-                          },
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: isWatched ? const Color(0xFF00E054) : Colors.white,
-                            side: BorderSide(
-                              color: isWatched ? const Color(0xFF00E054) : Colors.white24,
-                            ),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                          ),
-                          icon: Icon(
-                            isWatched ? Icons.check_circle : Icons.visibility_outlined,
-                            color: isWatched ? const Color(0xFF00E054) : Colors.white,
-                          ),
-                          label: Text(
-                            isWatched ? text.t('watched') : text.t('mark_as_watched'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: isWatched ? const Color(0xFF00E054) : Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),                  // Movie Play Button (if Movie)
-                  if (!isTv) ...[
-                    const SizedBox(height: 12),
-                    if (latestMediaProgress != null &&
-                        (latestMediaProgress.lastPosition > 0 ||
-                            latestMediaProgress.isWatched)) ...[
-                      Builder(
-                        builder: (context) {
-                          final detailsRuntime = mediaDetails?.runtimeMinutes;
-                          final movieEffectiveDuration = (latestMediaProgress.duration > 1)
-                              ? latestMediaProgress.duration
-                              : ((detailsRuntime != null && detailsRuntime > 0)
-                                  ? detailsRuntime * 60 * 1000
-                                  : 120 * 60 * 1000);
-                          final movieProgressRatio = latestMediaProgress.isWatched
-                              ? 1.0
-                              : (latestMediaProgress.lastPosition / movieEffectiveDuration).clamp(0.0, 1.0);
-
-                          return InkWell(
-                            borderRadius: BorderRadius.circular(12),
-                            onTap: _isResolving
-                                ? null
-                                : () => _resolveAndPickSource(
-                                    runtimeMinutes: mediaDetails?.runtimeMinutes,
-                                  ),
-                            child: Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.05),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: Colors.white12),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Icon(
-                                            latestMediaProgress.isWatched
-                                                ? Icons.check_circle_rounded
-                                                : Icons.play_circle_fill_rounded,
-                                            size: 16,
-                                            color: latestMediaProgress.isWatched
-                                                ? const Color(0xFF00E054)
-                                                : Colors.redAccent,
-                                          ),
-                                          const SizedBox(width: 6),
-                                          Text(
-                                            text.t('watch_history'),
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w600,
-                                              color: Colors.white,
-                                              fontSize: 13,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      Text(
-                                        latestMediaProgress.isWatched
-                                            ? text.t('completed')
-                                            : '%${(movieProgressRatio * 100).clamp(0, 100).round()}',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
-                                          color: latestMediaProgress.isWatched
-                                              ? const Color(0xFF00E054)
-                                              : Colors.redAccent,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(4),
-                                    child: LinearProgressIndicator(
-                                      value: movieProgressRatio,
-                                      minHeight: 6,
-                                      backgroundColor: Colors.white10,
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                        latestMediaProgress.isWatched
-                                            ? const Color(0xFF00E054)
-                                            : Colors.redAccent,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        latestMediaProgress.isWatched
-                                            ? text.t('completed')
-                                            : text.t('in_progress'),
-                                        style: const TextStyle(fontSize: 11, color: Colors.white60),
-                                      ),
-                                      if (movieEffectiveDuration > 0)
-                                        Text(
-                                          '${_formatDuration(latestMediaProgress.lastPosition)} / ${_formatDuration(movieEffectiveDuration)}',
-                                          style: const TextStyle(fontSize: 11, color: Colors.white60, fontWeight: FontWeight.w500),
-                                        ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    Row(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: SizedBox(
-                            height: 48,
-                            child: ElevatedButton.icon(
-                              onPressed: _isResolving
-                                  ? null
-                                  : () => _resolveAndPickSource(
-                                      runtimeMinutes: mediaDetails?.runtimeMinutes,
-                                    ),
-                              onLongPress: _isResolving
-                                  ? null
-                                  : () => _openWith(
-                                      (player) => _resolveAndPickSource(
-                                        runtimeMinutes: mediaDetails?.runtimeMinutes,
-                                        preferredPlayer: player,
-                                      ),
-                                    ),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.redAccent,
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                                elevation: 0,
-                              ),
-                              icon: _isResolving
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                                    )
-                                  : const Icon(Icons.play_arrow_rounded, size: 24),
-                              label: Text(
-                                _isResolving ? _resolvingLabel(text) : text.t('play_now'),
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          flex: 2,
-                          child: SizedBox(
-                            height: 48,
-                            child: OutlinedButton.icon(
-                              onPressed: () => _showDownloadQualityPicker(
-                                title: widget.mediaItem.title,
-                                mediaType: 'movie',
-                              ),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Colors.cyanAccent,
-                                side: const BorderSide(color: Colors.cyanAccent, width: 1.5),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                              ),
-                              icon: const Icon(Icons.download_for_offline_rounded, size: 20, color: Colors.cyanAccent),
-                              label: Text(
-                                text.languageCode == 'tr' ? 'İndir' : 'Download',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                              ),
-                            ),
-                          ),
-                        ),
                       ],
                     ),
                   ],
 
-                  const SizedBox(height: 20),
-
-                  // Segmented Tabs Header
-                  Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.05),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white12),
-                    ),
-                    padding: const EdgeInsets.all(4),
-                    child: Row(
-                      children: [
-                        if (isTv) ...[
-                          Expanded(
-                            child: _buildSegmentTab(
-                              title: text.t('episodes'),
-                              isSelected: _selectedTabIndex == 0,
-                              onTap: () => setState(() => _selectedTabIndex = 0),
-                            ),
-                          ),
-                        ],
-                        Expanded(
-                          child: _buildSegmentTab(
-                            title: text.t('overview') != 'overview' ? text.t('overview') : (text.languageCode == 'tr' ? 'Genel Bakış' : 'Overview'),
-                            isSelected: isTv ? _selectedTabIndex == 1 : _selectedTabIndex == 0,
-                            onTap: () => setState(() => _selectedTabIndex = isTv ? 1 : 0),
-                          ),
-                        ),
-                        Expanded(
-                          child: _buildSegmentTab(
-                            title: text.languageCode == 'tr' ? 'Benzer Yapımlar' : 'Related',
-                            isSelected: isTv ? _selectedTabIndex == 2 : _selectedTabIndex == 1,
-                            onTap: () => setState(() => _selectedTabIndex = isTv ? 2 : 1),
-                          ),
-                        ),
-                      ],
-                    ),
+                  const SizedBox(height: 18),
+                  DetailsTabs(
+                    labels: [
+                      if (isTv) text.t('episodes'),
+                      text.t('overview'),
+                      text.t('related'),
+                    ],
+                    index: _selectedTabIndex,
+                    onSelect: (i) => setState(() => _selectedTabIndex = i),
                   ),
-
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 18),
 
                   // Tab Contents
                   if (isTv && _selectedTabIndex == 0)
@@ -1854,33 +1548,120 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
     );
   }
 
-  Widget _buildSegmentTab({
-    required String title,
-    required bool isSelected,
-    required VoidCallback onTap,
+  Widget _playButton({
+    required String label,
+    int season = 1,
+    int episode = 1,
+    String? sourceId,
+    int? runtimeMinutes,
   }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          color: isSelected ? Colors.redAccent : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: isSelected ? Colors.white : Colors.grey.shade400,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-            fontSize: 13,
-          ),
-        ),
-      ),
+    final text = ref.read(appTextProvider);
+    Future<void> play([String? player]) => _resolveAndPickSource(
+          season: season,
+          episode: episode,
+          preferredSourceId: sourceId,
+          runtimeMinutes: runtimeMinutes,
+          preferredPlayer: player,
+        );
+    return PlayButton(
+      expand: true,
+      busy: _isResolving,
+      label: _isResolving ? _resolvingLabel(text) : label,
+      onTap: _isResolving ? null : play,
+      onLongPress: _isResolving ? null : () => _openWith(play),
     );
+  }
+
+  Widget _buildMoviePlay({WatchHistory? progress, int? runtimeMinutes}) {
+    final text = ref.watch(appTextProvider);
+    final done = progress?.isWatched ?? false;
+    final at = progress?.lastPosition ?? 0;
+    final duration = (progress?.duration ?? 0) > 1
+        ? progress!.duration
+        : (runtimeMinutes ?? 120) * 60 * 1000;
+    return Column(
+      children: [
+        if (done || at > 0) ...[
+          DetailsProgress(
+            value: done ? 1 : (at / duration).clamp(0.0, 1.0),
+            label: done
+                ? text.t('completed')
+                : '${_formatDuration(at)} / ${_formatDuration(duration)}',
+            done: done,
+          ),
+          const SizedBox(height: 14),
+        ],
+        _playButton(
+          label: text.t(!done && at > 0 ? 'resume' : 'play_now'),
+          runtimeMinutes: runtimeMinutes,
+        ),
+      ],
+    );
+  }
+
+  /// Play button for a series: the episode to go on with.
+  Widget _buildSeriesPlay({
+    ({int season, int episode})? latestEpisodeProgress,
+    required ContinueWatchItem? continueItem,
+    required Map<String, WatchHistory> tvEpisodeHistory,
+    int? runtimeMinutes,
+  }) {
+    final text = ref.watch(appTextProvider);
+    final seasons = ref.watch(seriesSeasonsProvider(widget.mediaItem.id)).value ?? const [];
+    if (seasons.isEmpty) {
+      return PlayButton(expand: true, label: text.t('play_now'), onTap: null);
+    }
+    final target = _seriesTarget(
+      seasons,
+      latestEpisodeProgress: latestEpisodeProgress,
+      continueItem: continueItem,
+      tvEpisodeHistory: tvEpisodeHistory,
+    );
+    _prefetchSources(target.season, target.episode);
+    final history = tvEpisodeHistory[_episodeHistoryKey(target.season, target.episode)];
+    final done = history?.isWatched ?? false;
+    final at = history?.lastPosition ?? 0;
+    final duration = (history?.duration ?? 0) > 0
+        ? history!.duration
+        : (runtimeMinutes ?? 45) * 60 * 1000;
+    return Column(
+      children: [
+        if (done || at > 0) ...[
+          DetailsProgress(
+            value: done ? 1 : (at / duration).clamp(0.0, 1.0),
+            label: done
+                ? text.t('completed')
+                : '${_formatDuration(at)} / ${_formatDuration(duration)}',
+            done: done,
+          ),
+          const SizedBox(height: 14),
+        ],
+        _playButton(
+          label: '${text.t(!done && at > 0 ? 'resume' : 'play_now')}  ·  '
+              'S${target.season} E${target.episode}',
+          season: target.season,
+          episode: target.episode,
+          sourceId: continueItem?.baseHistory.sourceId,
+          runtimeMinutes: runtimeMinutes,
+        ),
+      ],
+    );
+  }
+
+  EpisodeTarget _seriesTarget(
+    List<Season> seasons, {
+    ({int season, int episode})? latestEpisodeProgress,
+    required ContinueWatchItem? continueItem,
+    required Map<String, WatchHistory> tvEpisodeHistory,
+  }) {
+    final target = _resolveContinueTarget(
+      seasons,
+      continueItem: continueItem,
+      latestEpisodeProgress: latestEpisodeProgress,
+    );
+    final watched =
+        tvEpisodeHistory[_episodeHistoryKey(target.season, target.episode)]?.isWatched == true;
+    return (watched ? _nextEpisodeTarget(seasons, target) : null) ?? target;
   }
 
   Widget _buildOverviewSection(
@@ -1900,22 +1681,9 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
       children: [
         // Overview Text
         if (descriptionText.isNotEmpty) ...[
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.04),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.white10),
-            ),
-            child: Text(
-              descriptionText,
-              style: TextStyle(
-                fontSize: 14,
-                color: Colors.grey.shade300,
-                height: 1.5,
-              ),
-            ),
+          Text(
+            descriptionText,
+            style: TextStyle(fontSize: 15, color: context.fg.withValues(alpha: 0.86), height: 1.5),
           ),
           const SizedBox(height: 16),
         ],
@@ -1926,9 +1694,8 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
             width: double.infinity,
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.04),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.white10),
+              color: context.cs.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(20),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1938,11 +1705,11 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.movie_creation_outlined, size: 16, color: Colors.redAccent),
+                      const Icon(Icons.movie_creation_outlined, size: 16, color: AppColors.ember),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: RichText(
-                          text: TextSpan(
+                        child: Text.rich(
+                          TextSpan(
                             text: '${text.t('director')}: ',
                             style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey, fontSize: 13),
                             children: List.generate(directorsList.length, (idx) {
@@ -1987,11 +1754,11 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.create_outlined, size: 16, color: Colors.redAccent),
+                      const Icon(Icons.create_outlined, size: 16, color: AppColors.ember),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: RichText(
-                          text: TextSpan(
+                        child: Text.rich(
+                          TextSpan(
                             text: '${text.t('creator')}: ',
                             style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey, fontSize: 13),
                             children: List.generate(creatorsList.length, (idx) {
@@ -2037,11 +1804,11 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.people_outline, size: 16, color: Colors.redAccent),
+                      const Icon(Icons.people_outline, size: 16, color: AppColors.ember),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: RichText(
-                          text: TextSpan(
+                        child: Text.rich(
+                          TextSpan(
                             text: '${text.t('cast')}: ',
                             style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.grey, fontSize: 13),
                             children: List.generate(mediaDetails.castNames.length, (idx) {
@@ -2153,333 +1920,89 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
           );
         }
 
-        final continueTarget = _resolveContinueTarget(
+        final target = _seriesTarget(
           seasons,
-          continueItem: continueItem,
           latestEpisodeProgress: latestEpisodeProgress,
+          continueItem: continueItem,
+          tvEpisodeHistory: tvEpisodeHistory,
         );
-        final previousTarget = _previousEpisodeTarget(seasons, continueTarget);
-        final nextTarget = _nextEpisodeTarget(seasons, continueTarget);
-        final continueHistory = tvEpisodeHistory[_episodeHistoryKey(
-          continueTarget.season,
-          continueTarget.episode,
-        )];
-        final shouldAdvanceToNextEpisode = continueHistory?.isWatched == true && nextTarget != null;
-        final primaryTarget = shouldAdvanceToNextEpisode ? nextTarget : continueTarget;
-        _prefetchSources(primaryTarget.season, primaryTarget.episode);
-        final primaryHistory = tvEpisodeHistory[_episodeHistoryKey(
-          primaryTarget.season,
-          primaryTarget.episode,
-        )];
-        final primaryWatched = primaryHistory?.isWatched ?? false;
-        final continueRuntimeMs = (runtimeMinutes != null && runtimeMinutes > 0)
-            ? runtimeMinutes * 60 * 1000
-            : 45 * 60 * 1000;
-        final primaryDuration = (primaryHistory != null && primaryHistory.duration > 0)
-            ? primaryHistory.duration
-            : continueRuntimeMs;
-        final primaryProgressRatio = primaryWatched
-            ? 1.0
-            : ((primaryHistory != null && primaryDuration > 0)
-                ? (primaryHistory.lastPosition / primaryDuration).clamp(0.0, 1.0)
-                : 0.0);
-        final primaryLabel = shouldAdvanceToNextEpisode
-            ? text.t('next_episode')
-            : (primaryProgressRatio > 0 ? text.t('in_progress') : text.t('last_watched_episode'));
 
-        _selectedSeason ??= continueTarget.season;
+        _selectedSeason ??= target.season;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Continue Watching Box
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.05),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            primaryWatched
-                                ? Icons.check_circle_rounded
-                                : (primaryProgressRatio > 0
-                                    ? Icons.play_circle_fill_rounded
-                                    : Icons.play_arrow_rounded),
-                            size: 16,
-                            color: primaryWatched
-                                ? const Color(0xFF00E054)
-                                : Colors.redAccent,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            '$primaryLabel: S${primaryTarget.season}:E${primaryTarget.episode}',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (primaryWatched)
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF00E054).withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            text.t('completed'),
-                            style: const TextStyle(
-                              fontSize: 10,
-                              color: Color(0xFF00E054),
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        )
-                      else if (primaryProgressRatio > 0)
-                        Text(
-                          '%${(primaryProgressRatio * 100).round()}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Colors.redAccent,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: primaryWatched ? 1.0 : primaryProgressRatio,
-                      minHeight: 6,
-                      backgroundColor: Colors.white10,
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        primaryWatched
-                            ? const Color(0xFF00E054)
-                            : Colors.redAccent,
-                      ),
-                    ),
-                  ),
-                  if (primaryHistory != null &&
-                      primaryHistory.duration > 0 &&
-                      !primaryWatched &&
-                      primaryProgressRatio > 0) ...[
-                    const SizedBox(height: 4),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        '${_formatDuration(primaryHistory.lastPosition)} / ${_formatDuration(primaryHistory.duration)}',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          color: Colors.white54,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      if (previousTarget != null) ...[
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: _isResolving
-                                ? null
-                                : () => _resolveAndPickSource(
-                                    season: previousTarget.season,
-                                    episode: previousTarget.episode,
-                                    preferredSourceId: continueItem?.baseHistory.sourceId,
-                                    runtimeMinutes: runtimeMinutes,
-                                  ),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.white,
-                              side: const BorderSide(color: Colors.white24),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                            ),
-                            icon: const Icon(Icons.skip_previous, size: 16),
-                            label: Text(
-                              text.t('watch_previous_episode'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      Expanded(
-                        flex: 2,
-                        child: ElevatedButton.icon(
-                          onPressed: _isResolving
-                              ? null
-                              : () => _resolveAndPickSource(
-                                  season: primaryTarget.season,
-                                  episode: primaryTarget.episode,
-                                  preferredSourceId: continueItem?.baseHistory.sourceId,
-                                  runtimeMinutes: runtimeMinutes,
-                                ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.redAccent,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                            elevation: 0,
-                          ),
-                          icon: _isResolving
-                              ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                              : const Icon(Icons.play_arrow_rounded, size: 18),
-                          label: Text(
-                            _isResolving ? _resolvingLabel(text) : text.t('play_now'),
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                          ),
-                        ),
-                      ),
-                      if (nextTarget != null) ...[
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: _isResolving
-                                ? null
-                                : () => _resolveAndPickSource(
-                                    season: nextTarget.season,
-                                    episode: nextTarget.episode,
-                                    preferredSourceId: continueItem?.baseHistory.sourceId,
-                                    runtimeMinutes: runtimeMinutes,
-                                  ),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.white,
-                              side: const BorderSide(color: Colors.white24),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                            ),
-                            icon: const Icon(Icons.skip_next, size: 16),
-                            label: Text(
-                              text.t('watch_next_episode'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Highest Rated IMDb Episode Banner
-            ref.watch(highestRatedEpisodeProvider(widget.mediaItem.id)).maybeWhen(
-              data: (info) {
-                if (info == null) return const SizedBox.shrink();
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 16),
-                  child: InkWell(
-                    onTap: () => _scrollToEpisode(info.seasonNumber, info.episode.episodeNumber),
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Colors.amber.withValues(alpha: 0.15),
-                            Colors.amber.withValues(alpha: 0.05),
-                          ],
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.star_rounded, color: Colors.amber, size: 22),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  text.languageCode == 'tr' ? 'En Yüksek IMDb\'li Bölüm' : 'Highest Rated Episode',
-                                  style: const TextStyle(fontSize: 11, color: Colors.amber, fontWeight: FontWeight.bold),
-                                ),
-                                Text(
-                                  'S${info.seasonNumber}:E${info.episode.episodeNumber} - ${info.episode.name}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w600),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Colors.amber,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              info.episode.voteAverage?.toStringAsFixed(1) ?? 'N/A',
-                              style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 12),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-              orElse: () => const SizedBox.shrink(),
-            ),
-
             // Horizontal Season Selector Pills
             SizedBox(
-              height: 38,
+              height: 44,
               child: ListView.builder(
                 scrollDirection: Axis.horizontal,
                 itemCount: seasons.length,
                 itemBuilder: (context, index) {
                   final season = seasons[index];
-                  final isSelected = season.seasonNumber == _selectedSeason;
                   return Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
-                      label: Text(season.name.isNotEmpty ? season.name : 'Sezon ${season.seasonNumber}'),
-                      selected: isSelected,
-                      selectedColor: Colors.redAccent,
-                      backgroundColor: Colors.white.withValues(alpha: 0.08),
-                      side: BorderSide(
-                        color: isSelected ? Colors.redAccent : Colors.white12,
+                      label: Text(
+                        season.name.isNotEmpty
+                            ? season.name
+                            : '${text.t('season')} ${season.seasonNumber}',
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      labelStyle: TextStyle(
-                        color: isSelected ? Colors.white : Colors.grey.shade400,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                        fontSize: 12,
-                      ),
-                      onSelected: (selected) {
-                        if (selected) {
-                          setState(() {
-                            _selectedSeason = season.seasonNumber;
-                          });
-                        }
-                      },
+                      selected: season.seasonNumber == _selectedSeason,
+                      onSelected: (_) =>
+                          setState(() => _selectedSeason = season.seasonNumber),
                     ),
                   );
                 },
               ),
             ),
+            ref.watch(highestRatedEpisodeProvider(widget.mediaItem.id)).maybeWhen(
+                  data: (info) => info == null
+                      ? const SizedBox.shrink()
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => _scrollToEpisode(
+                                info.seasonNumber, info.episode.episodeNumber),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.star_rounded, color: AppColors.star, size: 20),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text.rich(
+                                      TextSpan(
+                                        text: '${text.t('best_episode')}  ',
+                                        style: TextStyle(color: context.fgMuted),
+                                        children: [
+                                          TextSpan(
+                                            text: 'S${info.seasonNumber} E${info.episode.episodeNumber} '
+                                                '${info.episode.name}',
+                                            style: TextStyle(
+                                              color: context.fg,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    info.episode.voteAverage?.toStringAsFixed(1) ?? '',
+                                    style: const TextStyle(fontWeight: FontWeight.w800),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                  orElse: () => const SizedBox.shrink(),
+                ),
 
             const SizedBox(height: 16),
 
@@ -2524,54 +2047,28 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12.0),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    text.languageCode == 'tr'
-                        ? 'Sezon $seasonNumber Bölümleri (${episodes.length})'
-                        : 'Season $seasonNumber Episodes (${episodes.length})',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                      color: Colors.white,
-                    ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${episodes.length} ${text.t('episodes').toLowerCase()}',
+                    style: TextStyle(fontWeight: FontWeight.w600, color: context.fgMuted),
                   ),
-                  OutlinedButton.icon(
-                    onPressed: () => _downloadEntireSeason(
-                      season: seasonNumber,
-                      episodes: episodes,
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.cyanAccent,
-                      side: const BorderSide(color: Colors.cyanAccent),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    icon: const Icon(
-                      Icons.download_for_offline_rounded,
-                      size: 16,
-                      color: Colors.cyanAccent,
-                    ),
-                    label: Text(
-                      text.languageCode == 'tr'
-                          ? 'Tüm Sezonu İndir'
-                          : 'Download Season',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+                ),
+                TextButton.icon(
+                  onPressed: () => _downloadEntireSeason(
+                    season: seasonNumber,
+                    episodes: episodes,
                   ),
-                ],
-              ),
+                  icon: const Icon(Icons.download_rounded, size: 20),
+                  label: Text(text.t('download_season')),
+                ),
+              ],
             ),
+            const SizedBox(height: 4),
             ListView.builder(
               shrinkWrap: true,
+              padding: EdgeInsets.zero,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: episodes.length.clamp(0, _episodeLimit),
               itemBuilder: (itemContext, index) {
@@ -2599,23 +2096,20 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
 
                 return Container(
                   key: _episodeKeys.putIfAbsent(episode.episodeNumber, () => GlobalKey()),
-                  margin: const EdgeInsets.only(bottom: 8),
                   decoration: BoxDecoration(
                     color: isHighlighted
-                        ? Colors.amber.withValues(alpha: 0.15)
-                        : Colors.white.withValues(alpha: 0.03),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isHighlighted ? Colors.amber : Colors.white10,
-                    ),
+                        ? context.cs.primary.withValues(alpha: 0.14)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    contentPadding: const EdgeInsets.fromLTRB(0, 6, 0, 6),
+                    minLeadingWidth: 124,
                     leading: ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(12),
                       child: SizedBox(
-                        width: 100,
-                        height: 60,
+                        width: 124,
+                        height: 70,
                         child: Stack(
                           fit: StackFit.expand,
                           alignment: Alignment.center,
@@ -2635,14 +2129,16 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                                     child: Icon(Icons.movie, color: Colors.grey),
                                   ),
                             if (isAired)
-                              Center(
-                                child: Container(
-                                  padding: const EdgeInsets.all(6),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withValues(alpha: 0.5),
-                                    shape: BoxShape.circle,
+                              const Align(
+                                alignment: Alignment.bottomLeft,
+                                child: Padding(
+                                  padding: EdgeInsets.all(4),
+                                  child: Icon(
+                                    Icons.play_arrow_rounded,
+                                    color: Colors.white,
+                                    size: 24,
+                                    shadows: [Shadow(blurRadius: 8, color: Colors.black)],
                                   ),
-                                  child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20),
                                 ),
                               ),
                           ],
@@ -2651,12 +2147,13 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                     ),
                     title: Text(
                       '${episode.episodeNumber}. ${episode.name}',
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: isAired ? Colors.white : Colors.white38,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
+                        color: isAired ? context.fg : context.fgFaint,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                        height: 1.2,
                       ),
                     ),
                     subtitle: Column(
@@ -2667,18 +2164,22 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                         Row(
                           children: [
                             if (episode.voteAverage != null && episode.voteAverage! > 0) ...[
-                              const Icon(Icons.star_rounded, color: Colors.amber, size: 14),
+                              const Icon(Icons.star_rounded, color: AppColors.star, size: 14),
                               const SizedBox(width: 2),
                               Text(
                                 episode.voteAverage!.toStringAsFixed(1),
-                                style: const TextStyle(fontSize: 11, color: Colors.amber, fontWeight: FontWeight.bold),
+                                style: const TextStyle(fontSize: 11, color: AppColors.star, fontWeight: FontWeight.bold),
                               ),
                               const SizedBox(width: 8),
                             ],
                             if (episodeRuntimeMinutes != null && episodeRuntimeMinutes > 0)
-                              Text(
-                                '$episodeRuntimeMinutes dk',
-                                style: TextStyle(fontSize: 11, color: Colors.grey.shade400),
+                              Flexible(
+                                child: Text(
+                                  '$episodeRuntimeMinutes ${text.t('minutes_suffix')}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 11, color: context.fgMuted),
+                                ),
                               ),
                           ],
                         ),
@@ -2687,7 +2188,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                             padding: const EdgeInsets.only(top: 2),
                             child: Text(
                               '${text.t('airs_on')}: ${episode.formattedAirDate}',
-                              style: const TextStyle(fontSize: 11, color: Colors.orangeAccent, fontWeight: FontWeight.w500),
+                              style: const TextStyle(fontSize: 11, color: AppColors.amber, fontWeight: FontWeight.w500),
                             ),
                           ),
                         if (hasProgress && episodeProgressRatio > 0) ...[
@@ -2700,11 +2201,11 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                                   child: LinearProgressIndicator(
                                     value: episodeProgressRatio,
                                     minHeight: 3,
-                                    backgroundColor: Colors.white10,
+                                    backgroundColor: context.line,
                                     valueColor: AlwaysStoppedAnimation<Color>(
                                       isEpisodeWatched
-                                          ? const Color(0xFF00E054)
-                                          : Colors.redAccent,
+                                          ? AppColors.good
+                                          : AppColors.ember,
                                     ),
                                   ),
                                 ),
@@ -2713,13 +2214,13 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                               Text(
                                 isEpisodeWatched
                                     ? text.t('completed')
-                                    : '%${(episodeProgressRatio * 100).round()}',
+                                    : text.percent(episodeProgressRatio * 100),
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
                                   color: isEpisodeWatched
-                                      ? const Color(0xFF00E054)
-                                      : Colors.redAccent,
+                                      ? AppColors.good
+                                      : AppColors.ember,
                                 ),
                               ),
                             ],
@@ -2732,14 +2233,8 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                       children: [
                         if (isAired)
                           IconButton(
-                            icon: const Icon(
-                              Icons.download_for_offline_outlined,
-                              size: 20,
-                              color: Colors.cyanAccent,
-                            ),
-                            tooltip: text.languageCode == 'tr'
-                                ? 'Bölümü İndir (IDM)'
-                                : 'Download Episode',
+                            icon: Icon(Icons.download_rounded, size: 22, color: context.fgMuted),
+                            tooltip: text.t('download'),
                             onPressed: () => _showDownloadQualityPicker(
                               title: '${widget.mediaItem.title} S${seasonNumber}E${episode.episodeNumber} - ${episode.name}',
                               mediaType: 'tv',
@@ -2769,8 +2264,8 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                                     ? Icons.check_circle_rounded
                                     : Icons.radio_button_unchecked_rounded,
                                 color: isEpisodeWatched
-                                    ? const Color(0xFF00E054)
-                                    : Colors.white30,
+                                    ? AppColors.good
+                                    : context.fgFaint,
                                 size: 24,
                               ),
                             ),
@@ -2933,7 +2428,7 @@ class _MediaDetailsScreenState extends ConsumerState<MediaDetailsScreen> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.star_rounded, color: Colors.amber, size: 12),
+                              const Icon(Icons.star_rounded, color: AppColors.star, size: 12),
                               const SizedBox(width: 2),
                               Text(
                                 item.rating!.toStringAsFixed(1),

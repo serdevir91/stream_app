@@ -1,10 +1,20 @@
 package com.example.stream_app
 
 import android.app.Activity
+import android.app.PictureInPictureParams
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.media.AudioManager
+import android.net.ConnectivityManager
 import android.net.Uri
+import android.os.Build
 import android.os.Parcelable
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.util.Rational
 import java.io.File
 import android.webkit.WebView
 import androidx.core.content.FileProvider
@@ -19,7 +29,11 @@ class MainActivity : FlutterActivity() {
     private val androidWebViewChannel = "stream_app/android_webview"
     private val appUpdaterChannel = "stream_app/app_updater"
     private val externalPlayerChannel = "stream_app/external_player"
+    private val playerDeviceChannel = "stream_app/player_device"
+    private var playerDevice: MethodChannel? = null
     private val externalPlayerRequest = 4711
+    private val pickVideoRequest = 4712
+    private var pendingPick: MethodChannel.Result? = null
     private var pendingPlayerResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -57,6 +71,37 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        playerDevice = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, playerDeviceChannel).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "volume" -> result.success(volume())
+                    "setVolume" -> result.success(setVolume((call.arguments as Number).toDouble()))
+                    "brightness" -> result.success(brightness())
+                    "setBrightness" -> {
+                        val v = (call.arguments as Number).toFloat()
+                        // Negative gives the window back to the system setting.
+                        window.attributes = window.attributes.apply {
+                            screenBrightness = if (v < 0) -1f else v.coerceIn(0.01f, 1f)
+                        }
+                        result.success(null)
+                    }
+                    "metered" -> result.success(
+                        (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)
+                            .isActiveNetworkMetered,
+                    )
+                    "pickVideo" -> pickVideo(result)
+                    "canPip" -> result.success(canPip())
+                    "pip" -> result.success(
+                        enterPip(
+                            call.argument<Int>("width") ?: 16,
+                            call.argument<Int>("height") ?: 9,
+                        ),
+                    )
+                    else -> result.notImplemented()
+                }
+            }
+        }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, androidWebViewChannel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -92,6 +137,81 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private val audio get() = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    private fun volume(): Double {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        return if (max == 0) 0.0 else audio.getStreamVolume(AudioManager.STREAM_MUSIC).toDouble() / max
+    }
+
+    private fun setVolume(level: Double): Double {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val step = Math.round(level.coerceIn(0.0, 1.0) * max).toInt()
+        try {
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0)
+        } catch (_: SecurityException) {
+            // Do not disturb may refuse the change.
+        }
+        return volume()
+    }
+
+    private fun brightness(): Double {
+        val own = window.attributes.screenBrightness
+        if (own >= 0) return own.toDouble()
+        return Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255.0
+    }
+
+    /// The file is played where it lies: copying a film first would take
+    /// minutes and twice the space.
+    private fun pickVideo(result: MethodChannel.Result) {
+        pendingPick?.success(null)
+        pendingPick = result
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "video/*"
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, pickVideoRequest)
+        } catch (_: ActivityNotFoundException) {
+            pendingPick = null
+            result.success(null)
+        }
+    }
+
+    private fun videoPicked(data: Intent?) {
+        val pending = pendingPick ?: return
+        pendingPick = null
+        val uri = data?.data ?: return pending.success(null)
+        val name = contentResolver
+            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        pending.success(mapOf("uri" to uri.toString(), "name" to name))
+    }
+
+    private fun canPip() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun enterPip(width: Int, height: Int): Boolean {
+        if (!canPip()) return false
+        // Android refuses shapes beyond 2.39:1.
+        val ratio = (width.toDouble() / height.coerceAtLeast(1)).coerceIn(0.42, 2.38)
+        return try {
+            enterPictureInPictureMode(
+                PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
+                    .build(),
+            )
+        } catch (_: IllegalStateException) {
+            false
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(inPip: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(inPip, newConfig)
+        playerDevice?.invokeMethod("pipChanged", inPip)
     }
 
     @Suppress("DEPRECATION")
@@ -178,6 +298,10 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == pickVideoRequest) {
+            videoPicked(if (resultCode == Activity.RESULT_OK) data else null)
+            return
+        }
         if (requestCode != externalPlayerRequest) return
         val pending = pendingPlayerResult ?: return
         pendingPlayerResult = null

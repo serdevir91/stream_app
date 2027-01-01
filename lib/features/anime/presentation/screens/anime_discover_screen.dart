@@ -9,6 +9,7 @@ import '../../domain/models/anime_item.dart';
 import '../providers/anime_discover_provider.dart';
 import 'anime_details_screen.dart';
 import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/theme/app_theme.dart';
 
 class AnimeDiscoverScreen extends ConsumerStatefulWidget {
   const AnimeDiscoverScreen({super.key});
@@ -108,7 +109,7 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF171722),
+      backgroundColor: AppColors.ink1,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
@@ -166,7 +167,7 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
                             },
                             child: Text(
                               text.languageCode == 'tr' ? 'Sıfırla' : 'Reset',
-                              style: const TextStyle(color: Colors.deepPurpleAccent),
+                              style: const TextStyle(color: AppColors.ember),
                             ),
                           ),
                         ],
@@ -304,7 +305,7 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
                         height: 48,
                         child: FilledButton(
                           style: FilledButton.styleFrom(
-                            backgroundColor: Colors.deepPurpleAccent,
+                            backgroundColor: AppColors.ember,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           ),
                           onPressed: () => Navigator.pop(ctx),
@@ -333,7 +334,7 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
     return ChoiceChip(
       label: Text(label),
       selected: selected,
-      selectedColor: Colors.deepPurpleAccent,
+      selectedColor: AppColors.ember,
       backgroundColor: Colors.white.withValues(alpha: 0.05),
       labelStyle: TextStyle(
         color: selected ? Colors.white : Colors.white70,
@@ -341,7 +342,7 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
         fontWeight: selected ? FontWeight.bold : FontWeight.normal,
       ),
       side: BorderSide(
-        color: selected ? Colors.deepPurpleAccent : Colors.white12,
+        color: selected ? AppColors.ember : Colors.white12,
       ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       onSelected: onSelected,
@@ -355,9 +356,7 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
     final notifier = ref.read(animeDiscoverProvider.notifier);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F0F13),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0F0F13),
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
@@ -408,7 +407,7 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
                       width: 8,
                       height: 8,
                       decoration: const BoxDecoration(
-                        color: Colors.deepPurpleAccent,
+                        color: AppColors.ember,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -425,7 +424,7 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    CircularProgressIndicator(color: Colors.deepPurpleAccent),
+                    CircularProgressIndicator(color: AppColors.ember),
                     SizedBox(height: 16),
                     Text(
                       'Loading anime cards...',
@@ -564,7 +563,7 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
                               tooltip: text.languageCode == 'tr' ? 'Geri Al' : 'Undo',
                               icon: const Icon(Icons.replay_rounded, color: Colors.amber, size: 24),
                               style: IconButton.styleFrom(
-                                backgroundColor: const Color(0xFF1E1E28),
+                                backgroundColor: AppColors.ink2,
                                 padding: const EdgeInsets.all(12),
                               ),
                               onPressed: state.undoStack.isNotEmpty ? notifier.undo : null,
@@ -575,7 +574,7 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
                               tooltip: text.languageCode == 'tr' ? 'Geç' : 'Skip',
                               icon: const Icon(Icons.close_rounded, color: Colors.white60, size: 28),
                               style: IconButton.styleFrom(
-                                backgroundColor: const Color(0xFF1E1E28),
+                                backgroundColor: AppColors.ink2,
                                 padding: const EdgeInsets.all(14),
                               ),
                               onPressed: () {
@@ -590,7 +589,7 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
                               tooltip: text.languageCode == 'tr' ? 'Detaylar & İzle' : 'Details & Watch',
                               icon: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 32),
                               style: IconButton.styleFrom(
-                                backgroundColor: Colors.deepPurpleAccent,
+                                backgroundColor: AppColors.ember,
                                 padding: const EdgeInsets.all(16),
                               ),
                               onPressed: () {
@@ -607,9 +606,9 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
                             // Add to Library (Left swipe action)
                             IconButton.filledTonal(
                               tooltip: text.t('add_to_library'),
-                              icon: const Icon(Icons.bookmark_add_rounded, color: Colors.cyanAccent, size: 26),
+                              icon: const Icon(Icons.bookmark_add_rounded, color: AppColors.ember, size: 26),
                               style: IconButton.styleFrom(
-                                backgroundColor: const Color(0xFF1E1E28),
+                                backgroundColor: AppColors.ink2,
                                 padding: const EdgeInsets.all(12),
                               ),
                               onPressed: () {
@@ -622,9 +621,9 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
                             // Mark Watched (Right swipe action)
                             IconButton.filledTonal(
                               tooltip: text.t('watched'),
-                              icon: const Icon(Icons.check_rounded, color: Color(0xFF00E054), size: 28),
+                              icon: const Icon(Icons.check_rounded, color: AppColors.good, size: 28),
                               style: IconButton.styleFrom(
-                                backgroundColor: const Color(0xFF1E1E28),
+                                backgroundColor: AppColors.ink2,
                                 padding: const EdgeInsets.all(12),
                               ),
                               onPressed: () {
@@ -657,7 +656,7 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
         borderRadius: BorderRadius.circular(22),
         child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFF1B1B26),
+            color: AppColors.ink2,
             borderRadius: BorderRadius.circular(22),
             boxShadow: [
               BoxShadow(
@@ -675,10 +674,10 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
                 AppNetworkImage(
                   poster,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xFF1E1E28)),
+                  errorBuilder: (_, _, _) => const ColoredBox(color: AppColors.ink2),
                 )
               else
-                const ColoredBox(color: Color(0xFF1E1E28)),
+                const ColoredBox(color: AppColors.ink2),
 
               // Top & Bottom Gradients
               Positioned.fill(
@@ -806,7 +805,7 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
                               color: item.status.toLowerCase().contains('airing')
-                                  ? const Color(0xFF00E054).withValues(alpha: 0.2)
+                                  ? AppColors.good.withValues(alpha: 0.2)
                                   : Colors.white.withValues(alpha: 0.1),
                               borderRadius: BorderRadius.circular(4),
                             ),
@@ -814,7 +813,7 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
                               item.status,
                               style: TextStyle(
                                 color: item.status.toLowerCase().contains('airing')
-                                    ? const Color(0xFF00E054)
+                                    ? AppColors.good
                                     : Colors.white70,
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,
@@ -841,9 +840,9 @@ class _AnimeDiscoverScreenState extends ConsumerState<AnimeDiscoverScreen>
                           return Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(
-                              color: Colors.deepPurpleAccent.withValues(alpha: 0.25),
+                              color: AppColors.ember.withValues(alpha: 0.25),
                               borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: Colors.deepPurpleAccent.withValues(alpha: 0.4)),
+                              border: Border.all(color: AppColors.ember.withValues(alpha: 0.4)),
                             ),
                             child: Text(
                               g,

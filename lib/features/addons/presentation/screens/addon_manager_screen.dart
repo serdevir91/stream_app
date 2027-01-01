@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/i18n/app_text.dart';
 import '../../../../core/backend/addon_service_provider.dart';
+import '../../../../core/theme/app_theme.dart';
 
 class AddonInfo {
   final String id;
@@ -149,7 +150,7 @@ class AddonManagerScreen extends ConsumerWidget {
                     Icon(
                       Icons.extension_off,
                       size: 48,
-                      color: Colors.grey.shade500,
+                      color: context.fgMuted,
                     ),
                     const SizedBox(height: 12),
                     Text(
@@ -164,7 +165,7 @@ class AddonManagerScreen extends ConsumerWidget {
                     Text(
                       text.t('no_addons_desc'),
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.grey.shade400),
+                      style: TextStyle(color: context.fgMuted),
                     ),
                     const SizedBox(height: 16),
                     OutlinedButton.icon(
@@ -184,7 +185,8 @@ class AddonManagerScreen extends ConsumerWidget {
                 final addon = addons[index];
                 return Card(
                   margin: const EdgeInsets.only(bottom: 12),
-                  color: Colors.grey.shade900,
+                  color: context.card,
+                  elevation: 0,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -197,8 +199,8 @@ class AddonManagerScreen extends ConsumerWidget {
                           children: [
                             CircleAvatar(
                               backgroundColor: addon.enabled
-                                  ? Colors.deepPurple
-                                  : Colors.grey.shade700,
+                                  ? context.cs.primaryContainer
+                                  : context.cardHigh,
                               radius: 22,
                               child: Text(
                                 addon.icon ?? '+',
@@ -222,7 +224,6 @@ class AddonManagerScreen extends ConsumerWidget {
                                     .read(addonsProvider.notifier)
                                     .toggleAddon(addon.id, val);
                               },
-                              activeThumbColor: Colors.greenAccent,
                             ),
                           ],
                         ),
@@ -250,7 +251,7 @@ class AddonManagerScreen extends ConsumerWidget {
                           addon.description,
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: Colors.grey.shade300),
+                          style: TextStyle(color: context.fgMuted),
                         ),
                         const SizedBox(height: 8),
                         Wrap(
@@ -263,14 +264,14 @@ class AddonManagerScreen extends ConsumerWidget {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: Colors.grey.shade800,
+                                color: context.cardHigh,
                                 borderRadius: BorderRadius.circular(4),
                               ),
                               child: Text(
                                 'v${addon.version}',
                                 style: TextStyle(
                                   fontSize: 11,
-                                  color: Colors.grey.shade300,
+                                  color: context.fgMuted,
                                 ),
                               ),
                             ),
@@ -281,14 +282,14 @@ class AddonManagerScreen extends ConsumerWidget {
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: Colors.grey.shade800,
+                                  color: context.cardHigh,
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: Text(
                                   t,
                                   style: TextStyle(
                                     fontSize: 10,
-                                    color: Colors.grey.shade300,
+                                    color: context.fgMuted,
                                   ),
                                 ),
                               ),
@@ -319,7 +320,7 @@ class AddonManagerScreen extends ConsumerWidget {
                                       child: Text(
                                         text.t('remove_button'),
                                         style: const TextStyle(
-                                          color: Colors.red,
+                                          color: AppColors.danger,
                                         ),
                                       ),
                                     ),
@@ -334,13 +335,13 @@ class AddonManagerScreen extends ConsumerWidget {
                             },
                             icon: const Icon(
                               Icons.delete_outline,
-                              color: Colors.redAccent,
+                              color: AppColors.danger,
                               size: 18,
                             ),
                             label: Text(
                               text.t('remove_button'),
                               style: const TextStyle(
-                                color: Colors.redAccent,
+                                color: AppColors.danger,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -357,8 +358,6 @@ class AddonManagerScreen extends ConsumerWidget {
         onPressed: () => _showInstallOptions(context, ref),
         icon: const Icon(Icons.add),
         label: Text(text.t('add_source_addon')),
-        backgroundColor: Colors.deepPurple,
-        foregroundColor: context.fg,
       ),
     );
   }
@@ -417,7 +416,7 @@ class AddonManagerScreen extends ConsumerWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(text.t('file_could_not_be_read'), style: const TextStyle(fontSize: 13)),
-            backgroundColor: Colors.red,
+            backgroundColor: AppColors.danger,
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -446,7 +445,7 @@ class AddonManagerScreen extends ConsumerWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(error == null ? text.t('ok') : '${text.t('error_prefix')}: ${text.t(error)}', style: const TextStyle(fontSize: 13)),
-            backgroundColor: error == null ? Colors.green : Colors.red,
+            backgroundColor: error == null ? AppColors.good : AppColors.danger,
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -460,7 +459,7 @@ class AddonManagerScreen extends ConsumerWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('${text.t('manifest_parse_error')}: $e', style: const TextStyle(fontSize: 13)),
-            backgroundColor: Colors.red,
+            backgroundColor: AppColors.danger,
             behavior: SnackBarBehavior.floating,
             margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -505,7 +504,6 @@ class AddonManagerScreen extends ConsumerWidget {
             child: Text(text.t('cancel')),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.deepPurple),
             onPressed: () async {
               final url = controller.text.trim();
               if (url.isEmpty) {
@@ -520,7 +518,7 @@ class AddonManagerScreen extends ConsumerWidget {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(error == null ? text.t('ok') : '${text.t('error_prefix')}: ${text.t(error)}', style: const TextStyle(fontSize: 13)),
-                    backgroundColor: error == null ? Colors.green : Colors.red,
+                    backgroundColor: error == null ? AppColors.good : AppColors.danger,
                     behavior: SnackBarBehavior.floating,
                     margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),

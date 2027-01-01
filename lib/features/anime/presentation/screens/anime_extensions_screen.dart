@@ -5,6 +5,7 @@ import '../../../../core/theme/theme_x.dart';
 
 import '../../../../core/i18n/app_text.dart';
 import '../../data/providers/anime_extensions_provider.dart';
+import '../../../../core/theme/app_theme.dart';
 
 class AnimeExtensionsScreen extends ConsumerWidget {
   const AnimeExtensionsScreen({super.key});
@@ -45,7 +46,7 @@ class AnimeExtensionsScreen extends ConsumerWidget {
                       child: Text(text.t('cancel'), style: TextStyle(color: context.fgMuted)),
                     ),
                     FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: Colors.deepPurpleAccent),
+                      style: FilledButton.styleFrom(backgroundColor: AppColors.ember),
                       onPressed: () => Navigator.pop(ctx, true),
                       child: Text(text.languageCode == 'tr' ? 'Evet' : 'Yes'),
                     ),
@@ -66,18 +67,13 @@ class AnimeExtensionsScreen extends ConsumerWidget {
             margin: const EdgeInsets.all(16),
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  Colors.deepPurple.withValues(alpha: 0.15),
-                  Colors.indigo.withValues(alpha: 0.1),
-                ],
-              ),
+              color: AppColors.ember.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.deepPurpleAccent.withValues(alpha: 0.3)),
+              border: Border.all(color: AppColors.ember.withValues(alpha: 0.3)),
             ),
             child: Row(
               children: [
-                const Icon(Icons.info_outline_rounded, color: Colors.deepPurpleAccent, size: 24),
+                const Icon(Icons.info_outline_rounded, color: AppColors.ember, size: 24),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
@@ -110,7 +106,7 @@ class AnimeExtensionsScreen extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(
                       color: ext.isEnabled
-                          ? Colors.deepPurpleAccent.withValues(alpha: 0.3)
+                          ? AppColors.ember.withValues(alpha: 0.3)
                           : context.fg.withValues(alpha: 0.05),
                     ),
                   ),
@@ -122,7 +118,7 @@ class AnimeExtensionsScreen extends ConsumerWidget {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: ext.isEnabled
-                            ? Colors.deepPurpleAccent.withValues(alpha: 0.15)
+                            ? AppColors.ember.withValues(alpha: 0.15)
                             : context.fg.withValues(alpha: 0.05),
                         borderRadius: BorderRadius.circular(10),
                       ),
@@ -160,12 +156,12 @@ class AnimeExtensionsScreen extends ConsumerWidget {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF00E054).withValues(alpha: 0.15),
+                              color: AppColors.good.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(4),
                             ),
                             child: const Text(
                               'Direct',
-                              style: TextStyle(color: Color(0xFF00E054), fontSize: 10, fontWeight: FontWeight.bold),
+                              style: TextStyle(color: AppColors.good, fontSize: 10, fontWeight: FontWeight.bold),
                             ),
                           ),
                         ],
@@ -183,8 +179,8 @@ class AnimeExtensionsScreen extends ConsumerWidget {
                       children: [
                         Switch(
                           value: ext.isEnabled,
-                          activeThumbColor: Colors.deepPurpleAccent,
-                          activeTrackColor: Colors.deepPurpleAccent.withValues(alpha: 0.4),
+                          activeThumbColor: AppColors.ember,
+                          activeTrackColor: AppColors.ember.withValues(alpha: 0.4),
                           inactiveThumbColor: context.fgFaint,
                           inactiveTrackColor: context.line,
                           onChanged: (val) {

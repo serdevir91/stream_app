@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/mini_player_provider.dart';
 import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/theme/theme_x.dart';
 
 class MiniPlayer extends ConsumerWidget {
   final VoidCallback onTap;
@@ -25,15 +26,12 @@ class MiniPlayer extends ConsumerWidget {
       onTap: onTap,
       child: Container(
         height: 64,
+        margin: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+        clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: Colors.grey.shade900,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.5),
-              blurRadius: 8,
-              offset: const Offset(0, -2),
-            ),
-          ],
+          color: context.cs.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: context.line),
         ),
         child: Row(
           children: [
@@ -46,16 +44,16 @@ class MiniPlayer extends ConsumerWidget {
                 errorBuilder: (_, error, stackTrace) => Container(
                   width: 48,
                   height: 64,
-                  color: Colors.grey.shade800,
-                  child: const Icon(Icons.movie, color: Colors.white54, size: 20),
+                  color: context.cs.surfaceContainerHighest,
+                  child: Icon(Icons.movie, color: context.fgFaint, size: 20),
                 ),
               )
             else
               Container(
                 width: 48,
                 height: 64,
-                color: Colors.grey.shade800,
-                child: const Icon(Icons.movie, color: Colors.white54, size: 20),
+                color: context.cs.surfaceContainerHighest,
+                child: Icon(Icons.movie, color: context.fgFaint, size: 20),
               ),
             const SizedBox(width: 12),
             Expanded(
@@ -67,8 +65,8 @@ class MiniPlayer extends ConsumerWidget {
                     state.title ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: context.fg,
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
@@ -77,7 +75,7 @@ class MiniPlayer extends ConsumerWidget {
                     Text(
                       'S${state.season}:E${state.episode}',
                       style: TextStyle(
-                        color: Colors.grey.shade400,
+                        color: context.fgMuted,
                         fontSize: 11,
                       ),
                     ),
@@ -90,7 +88,7 @@ class MiniPlayer extends ConsumerWidget {
               },
               icon: Icon(
                 state.isPlaying ? Icons.pause : Icons.play_arrow,
-                color: Colors.white,
+                color: context.fg,
               ),
             ),
             IconButton(
@@ -98,7 +96,7 @@ class MiniPlayer extends ConsumerWidget {
                 ref.read(miniPlayerProvider.notifier).deactivate();
                 onClose();
               },
-              icon: const Icon(Icons.close, color: Colors.white70, size: 20),
+              icon: Icon(Icons.close, color: context.fgMuted, size: 20),
             ),
           ],
         ),

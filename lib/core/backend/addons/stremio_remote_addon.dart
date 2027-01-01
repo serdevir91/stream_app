@@ -213,6 +213,10 @@ class StremioRemoteAddon extends BaseAddon {
     return results;
   }
 
+  static bool _isVideoFile(String url) => const [
+        '.m3u8', '.mp4', '.mkv', '.webm', '.mov', '.m4v', '.avi', '.mpd', //
+      ].any(url.toLowerCase().contains);
+
   List<StreamResult> _parseStremioStreams(Map<String, dynamic> payload) {
     final parsed = <StreamResult>[];
     final streamsList = payload['streams'] as List? ?? [];
@@ -281,9 +285,7 @@ class StremioRemoteAddon extends BaseAddon {
             ? stream['name'].toString().substring(0, 60)
             : stream['name']?.toString(),
         provider: _manifest.name,
-        isDirectLink: streamUrl.startsWith('magnet:') ||
-            streamUrl.contains('.m3u8') ||
-            streamUrl.contains('.mp4'),
+        isDirectLink: streamUrl.startsWith('magnet:') || _isVideoFile(streamUrl),
       ));
     }
 

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:hive/hive.dart';
 
 /// Per-title subtitle offset, so a fix made in episode 1 carries over to the
@@ -11,10 +12,20 @@ class SubtitlePrefs {
     if (!Hive.isBoxOpen(boxName)) {
       await Hive.openBox<dynamic>(boxName);
     }
+    final size = _box?.get('style:size');
+    if (size is num) textScale.value = size.toDouble();
   }
 
   static Box<dynamic>? get _box =>
       Hive.isBoxOpen(boxName) ? Hive.box<dynamic>(boxName) : null;
+
+  /// Caption size chosen in the player, 1 is normal.
+  static final ValueNotifier<double> textScale = ValueNotifier(1);
+
+  static void setTextScale(double value) {
+    textScale.value = value;
+    _box?.put('style:size', value);
+  }
 
   static double? offsetFor(String mediaId) {
     final value = _box?.get('offset:$mediaId');

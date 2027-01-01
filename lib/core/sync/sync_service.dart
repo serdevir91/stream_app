@@ -174,7 +174,8 @@ class SyncService {
   Future<void> _pushLocalChanges(String deviceId, int sinceMs) async {
     final allHistory = _watchHistoryRepo.getAllHistory();
     final watchHistoryMaps = allHistory
-        .where((h) => h.updatedAtMs > sinceMs)
+        // Files and links opened by hand stay on this device.
+        .where((h) => h.updatedAtMs > sinceMs && !h.mediaId.startsWith('open:'))
         .map(
           (h) => {
             'history_id': h.historyId,

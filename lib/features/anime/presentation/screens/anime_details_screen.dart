@@ -19,6 +19,7 @@ import '../providers/anime_providers.dart';
 import 'anime_extensions_screen.dart';
 import '../../../downloads/domain/stream_download_extras.dart';
 import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/theme/app_theme.dart';
 
 class AnimeDetailsScreen extends ConsumerStatefulWidget {
   final AnimeItem anime;
@@ -211,7 +212,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(text.t('no_stream_found')),
-            backgroundColor: Colors.redAccent,
+            backgroundColor: AppColors.ember,
           ),
         );
         return;
@@ -242,7 +243,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('${text.t('error_prefix')}: $e'),
-            backgroundColor: Colors.redAccent,
+            backgroundColor: AppColors.ember,
           ),
         );
       }
@@ -263,7 +264,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
   }) {
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF1B1B26),
+      backgroundColor: AppColors.ink2,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -300,7 +301,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                       ),
                     ),
                     IconButton(
-                      icon: const Icon(Icons.extension_rounded, color: Colors.deepPurpleAccent, size: 20),
+                      icon: const Icon(Icons.extension_rounded, color: AppColors.ember, size: 20),
                       tooltip: 'Manage Anime Extensions',
                       onPressed: () {
                         Navigator.pop(ctx);
@@ -325,7 +326,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                       return Container(
                         margin: const EdgeInsets.only(bottom: 8),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF14141E),
+                          color: AppColors.ink1,
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(color: Colors.white12),
                         ),
@@ -333,12 +334,12 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                           leading: Container(
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
-                              color: Colors.deepPurpleAccent.withValues(alpha: 0.15),
+                              color: AppColors.ember.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: Icon(
                               isDirect ? Icons.flash_on_rounded : Icons.play_arrow_rounded,
-                              color: Colors.deepPurpleAccent,
+                              color: AppColors.ember,
                             ),
                           ),
                           title: Text(
@@ -441,7 +442,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(text.t('no_stream_found')),
-              backgroundColor: Colors.redAccent,
+              backgroundColor: AppColors.ember,
             ),
           );
         }
@@ -495,7 +496,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('${text.t('error_prefix')}: $e'),
-            backgroundColor: Colors.redAccent,
+            backgroundColor: AppColors.ember,
           ),
         );
       }
@@ -537,7 +538,6 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
         currentAnime.backdropUrl != currentAnime.posterUrl;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F0F13),
       body: CustomScrollView(
         controller: _scrollController,
         slivers: [
@@ -545,14 +545,13 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
           SliverAppBar(
             expandedHeight: 320,
             pinned: true,
-            backgroundColor: const Color(0xFF0F0F13),
             leading: IconButton(
               icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
               onPressed: () => Navigator.of(context).pop(),
             ),
             actions: [
               IconButton(
-                icon: const Icon(Icons.extension_rounded, color: Colors.deepPurpleAccent),
+                icon: const Icon(Icons.extension_rounded, color: AppColors.ember),
                 tooltip: 'Anime Extensions',
                 onPressed: () {
                   Navigator.of(context).push(
@@ -573,10 +572,10 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                       alignment: Alignment.center,
                       color: hasWideBackdrop ? null : Colors.black.withValues(alpha: 0.72),
                       colorBlendMode: hasWideBackdrop ? null : BlendMode.darken,
-                      errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xFF1E1E28)),
+                      errorBuilder: (_, _, _) => const ColoredBox(color: AppColors.ink2),
                     )
                   else
-                    const ColoredBox(color: Color(0xFF1E1E28)),
+                    const ColoredBox(color: AppColors.ink2),
 
                   // If no wide backdrop, center the crisp poster
                   if (!hasWideBackdrop && currentAnime.posterUrl != null && currentAnime.posterUrl!.isNotEmpty)
@@ -618,7 +617,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                           Colors.black.withValues(alpha: 0.65),
                           Colors.transparent,
                           Colors.black.withValues(alpha: 0.45),
-                          const Color(0xFF0F0F13),
+                          AppColors.ink,
                         ],
                         stops: const [0.0, 0.25, 0.75, 1.0],
                       ),
@@ -685,14 +684,14 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: Colors.deepPurpleAccent.withValues(alpha: 0.2),
+                          color: AppColors.ember.withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: Colors.deepPurpleAccent.withValues(alpha: 0.4)),
+                          border: Border.all(color: AppColors.ember.withValues(alpha: 0.4)),
                         ),
                         child: Text(
                           isMovie ? 'ANIME MOVIE' : (currentAnime.type.isNotEmpty ? 'ANIME ${currentAnime.type}' : 'ANIME TV'),
                           style: const TextStyle(
-                            color: Colors.deepPurpleAccent,
+                            color: AppColors.ember,
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
                           ),
@@ -807,14 +806,14 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                           style: OutlinedButton.styleFrom(
                             foregroundColor: Colors.white,
                             side: BorderSide(
-                              color: inLibrary ? Colors.deepPurpleAccent : Colors.white24,
+                              color: inLibrary ? AppColors.ember : Colors.white24,
                             ),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             padding: const EdgeInsets.symmetric(vertical: 12),
                           ),
                           icon: Icon(
                             inLibrary ? Icons.bookmark_remove : Icons.bookmark_add_outlined,
-                            color: inLibrary ? Colors.deepPurpleAccent : Colors.white,
+                            color: inLibrary ? AppColors.ember : Colors.white,
                           ),
                           label: Text(
                             inLibrary ? text.t('remove_from_library') : text.t('add_to_library'),
@@ -822,7 +821,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 13,
-                              color: inLibrary ? Colors.deepPurpleAccent : Colors.white,
+                              color: inLibrary ? AppColors.ember : Colors.white,
                             ),
                           ),
                         ),
@@ -845,16 +844,16 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                             );
                           },
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: isWatched ? const Color(0xFF00E054) : Colors.white,
+                            foregroundColor: isWatched ? AppColors.good : Colors.white,
                             side: BorderSide(
-                              color: isWatched ? const Color(0xFF00E054) : Colors.white24,
+                              color: isWatched ? AppColors.good : Colors.white24,
                             ),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             padding: const EdgeInsets.symmetric(vertical: 12),
                           ),
                           icon: Icon(
                             isWatched ? Icons.check_circle : Icons.visibility_outlined,
-                            color: isWatched ? const Color(0xFF00E054) : Colors.white,
+                            color: isWatched ? AppColors.good : Colors.white,
                           ),
                           label: Text(
                             isWatched ? text.t('watched') : text.t('mark_as_watched'),
@@ -862,7 +861,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 13,
-                              color: isWatched ? const Color(0xFF00E054) : Colors.white,
+                              color: isWatched ? AppColors.good : Colors.white,
                             ),
                           ),
                         ),
@@ -980,7 +979,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                         Icon(
                           isWatched ? Icons.check_circle_rounded : Icons.play_circle_fill_rounded,
                           size: 16,
-                          color: isWatched ? const Color(0xFF00E054) : Colors.deepPurpleAccent,
+                          color: isWatched ? AppColors.good : AppColors.ember,
                         ),
                         const SizedBox(width: 6),
                         Text(
@@ -990,11 +989,11 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                       ],
                     ),
                     Text(
-                      isWatched ? text.t('completed') : '%${(progressRatio * 100).round()}',
+                      isWatched ? text.t('completed') : text.percent(progressRatio * 100),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: isWatched ? const Color(0xFF00E054) : Colors.deepPurpleAccent,
+                        color: isWatched ? AppColors.good : AppColors.ember,
                       ),
                     ),
                   ],
@@ -1007,7 +1006,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                     minHeight: 6,
                     backgroundColor: Colors.white10,
                     valueColor: AlwaysStoppedAnimation<Color>(
-                      isWatched ? const Color(0xFF00E054) : Colors.deepPurpleAccent,
+                      isWatched ? AppColors.good : AppColors.ember,
                     ),
                   ),
                 ),
@@ -1046,8 +1045,8 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                             totalEpisodes: 1,
                           ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.deepPurpleAccent,
-                    foregroundColor: Colors.white,
+                    backgroundColor: AppColors.ember,
+                    foregroundColor: AppColors.onEmber,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     elevation: 0,
                   ),
@@ -1075,11 +1074,11 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                 child: OutlinedButton.icon(
                   onPressed: () => _downloadEpisode(dummyMovieEpisode),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.cyanAccent,
-                    side: const BorderSide(color: Colors.cyanAccent, width: 1.5),
+                    foregroundColor: AppColors.ember,
+                    side: const BorderSide(color: AppColors.ember, width: 1.5),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  icon: const Icon(Icons.download_for_offline_rounded, size: 20, color: Colors.cyanAccent),
+                  icon: const Icon(Icons.download_for_offline_rounded, size: 20, color: AppColors.ember),
                   label: Text(
                     text.languageCode == 'tr' ? 'İndir' : 'Download',
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
@@ -1158,7 +1157,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                         ? Icons.check_circle_rounded
                         : (progressRatio > 0 ? Icons.play_circle_fill_rounded : Icons.play_arrow_rounded),
                     size: 16,
-                    color: isCompleted ? const Color(0xFF00E054) : Colors.deepPurpleAccent,
+                    color: isCompleted ? AppColors.good : AppColors.ember,
                   ),
                   const SizedBox(width: 6),
                   Text(
@@ -1171,18 +1170,18 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF00E054).withValues(alpha: 0.2),
+                    color: AppColors.good.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
                     text.t('completed'),
-                    style: const TextStyle(fontSize: 10, color: Color(0xFF00E054), fontWeight: FontWeight.bold),
+                    style: const TextStyle(fontSize: 10, color: AppColors.good, fontWeight: FontWeight.bold),
                   ),
                 )
               else if (progressRatio > 0)
                 Text(
-                  '%${(progressRatio * 100).round()}',
-                  style: const TextStyle(fontSize: 12, color: Colors.deepPurpleAccent, fontWeight: FontWeight.bold),
+                  text.percent(progressRatio * 100),
+                  style: const TextStyle(fontSize: 12, color: AppColors.ember, fontWeight: FontWeight.bold),
                 ),
             ],
           ),
@@ -1194,7 +1193,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
               minHeight: 6,
               backgroundColor: Colors.white10,
               valueColor: AlwaysStoppedAnimation<Color>(
-                isCompleted ? const Color(0xFF00E054) : Colors.deepPurpleAccent,
+                isCompleted ? AppColors.good : AppColors.ember,
               ),
             ),
           ),
@@ -1244,8 +1243,8 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                             totalEpisodes: episodes.length,
                           ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.deepPurpleAccent,
-                    foregroundColor: Colors.white,
+                    backgroundColor: AppColors.ember,
+                    foregroundColor: AppColors.onEmber,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     elevation: 0,
                   ),
@@ -1355,7 +1354,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
         duration: const Duration(milliseconds: 200),
         padding: const EdgeInsets.symmetric(vertical: 10),
         decoration: BoxDecoration(
-          color: isSelected ? Colors.deepPurpleAccent : Colors.transparent,
+          color: isSelected ? AppColors.ember : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
         ),
         alignment: Alignment.center,
@@ -1388,7 +1387,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(32),
-          child: CircularProgressIndicator(color: Colors.deepPurpleAccent),
+          child: CircularProgressIndicator(color: AppColors.ember),
         ),
       );
     }
@@ -1430,10 +1429,10 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                   child: ChoiceChip(
                     label: Text('$bStart - $bEnd'),
                     selected: isSelected,
-                    selectedColor: Colors.deepPurpleAccent,
+                    selectedColor: AppColors.ember,
                     backgroundColor: Colors.white.withValues(alpha: 0.08),
                     side: BorderSide(
-                      color: isSelected ? Colors.deepPurpleAccent : Colors.white12,
+                      color: isSelected ? AppColors.ember : Colors.white12,
                     ),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     labelStyle: TextStyle(
@@ -1597,18 +1596,18 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                                 minHeight: 3,
                                 backgroundColor: Colors.white10,
                                 valueColor: AlwaysStoppedAnimation<Color>(
-                                  isEpWatched ? const Color(0xFF00E054) : Colors.deepPurpleAccent,
+                                  isEpWatched ? AppColors.good : AppColors.ember,
                                 ),
                               ),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            isEpWatched ? text.t('completed') : '%${(progressRatio * 100).round()}',
+                            isEpWatched ? text.t('completed') : text.percent(progressRatio * 100),
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
-                              color: isEpWatched ? const Color(0xFF00E054) : Colors.deepPurpleAccent,
+                              color: isEpWatched ? AppColors.good : AppColors.ember,
                             ),
                           ),
                         ],
@@ -1620,7 +1619,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
-                      icon: const Icon(Icons.download_for_offline_outlined, size: 20, color: Colors.cyanAccent),
+                      icon: const Icon(Icons.download_for_offline_outlined, size: 20, color: AppColors.ember),
                       tooltip: text.languageCode == 'tr' ? 'Bölümü İndir' : 'Download Episode',
                       onPressed: () => _downloadEpisode(episode),
                     ),
@@ -1628,7 +1627,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                       icon: Icon(
                         isEpWatched ? Icons.check_circle_rounded : Icons.check_circle_outline_rounded,
                         size: 20,
-                        color: isEpWatched ? const Color(0xFF00E054) : Colors.white38,
+                        color: isEpWatched ? AppColors.good : Colors.white38,
                       ),
                       tooltip: text.languageCode == 'tr' ? 'İzlendi Olarak İşaretle' : 'Mark Watched',
                       onPressed: () => _toggleEpisodeWatched(
@@ -1699,7 +1698,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(Icons.business_center_outlined, size: 16, color: Colors.deepPurpleAccent),
+                    const Icon(Icons.business_center_outlined, size: 16, color: AppColors.ember),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -1714,7 +1713,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
               if (anime.status.isNotEmpty) ...[
                 Row(
                   children: [
-                    const Icon(Icons.info_outline_rounded, size: 16, color: Colors.deepPurpleAccent),
+                    const Icon(Icons.info_outline_rounded, size: 16, color: AppColors.ember),
                     const SizedBox(width: 8),
                     Text(
                       '${text.languageCode == "tr" ? "Durum" : "Status"}: ${anime.status}',
@@ -1727,7 +1726,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
               if (anime.rating != null && anime.rating!.isNotEmpty) ...[
                 Row(
                   children: [
-                    const Icon(Icons.verified_user_outlined, size: 16, color: Colors.deepPurpleAccent),
+                    const Icon(Icons.verified_user_outlined, size: 16, color: AppColors.ember),
                     const SizedBox(width: 8),
                     Text(
                       '${text.languageCode == "tr" ? "Yaş Derecelendirmesi" : "Rating"}: ${anime.rating!}',
@@ -1753,7 +1752,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
           const Center(
             child: Padding(
               padding: EdgeInsets.all(24),
-              child: CircularProgressIndicator(color: Colors.deepPurpleAccent),
+              child: CircularProgressIndicator(color: AppColors.ember),
             ),
           )
         else if (characters.isEmpty)
@@ -1787,7 +1786,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                   width: 130,
                   margin: const EdgeInsets.only(right: 12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF161622),
+                    color: AppColors.ink1,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: Colors.white10),
                   ),
@@ -1840,7 +1839,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  color: Colors.deepPurpleAccent,
+                                  color: AppColors.ember,
                                   fontSize: 10,
                                   fontWeight: FontWeight.w500,
                                 ),
@@ -1873,7 +1872,7 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(32),
-          child: CircularProgressIndicator(color: Colors.deepPurpleAccent),
+          child: CircularProgressIndicator(color: AppColors.ember),
         ),
       );
     }
@@ -1926,10 +1925,10 @@ class _AnimeDetailsScreenState extends ConsumerState<AnimeDetailsScreen> {
                             AppNetworkImage(
                               rec.posterUrl!,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xFF1E1E28)),
+                              errorBuilder: (_, _, _) => const ColoredBox(color: AppColors.ink2),
                             )
                           else
-                            const ColoredBox(color: Color(0xFF1E1E28)),
+                            const ColoredBox(color: AppColors.ink2),
                           if (rec.score != null && rec.score! > 0)
                             Positioned(
                               top: 4,

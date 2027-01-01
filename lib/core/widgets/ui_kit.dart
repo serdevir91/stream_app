@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../theme/app_theme.dart';
 import '../theme/theme_x.dart';
 import 'app_network_image.dart';
 
@@ -94,7 +95,7 @@ class SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final row = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 22, 8, 10),
+      padding: const EdgeInsets.fromLTRB(16, 28, 12, 12),
       child: Row(
         children: [
           Expanded(
@@ -103,9 +104,9 @@ class SectionHeader extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 18,
+                fontSize: 21,
                 fontWeight: FontWeight.w800,
-                letterSpacing: -0.2,
+                letterSpacing: -0.5,
               ),
             ),
           ),
@@ -138,7 +139,7 @@ class RatingBadge extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.star_rounded, size: 12, color: Color(0xFFFFC94D)),
+            const Icon(Icons.star_rounded, size: 12, color: AppColors.star),
             const SizedBox(width: 2),
             Text(
               rating.toStringAsFixed(1),
@@ -187,32 +188,12 @@ class PosterCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final poster = AspectRatio(
       aspectRatio: 2 / 3,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            AppNetworkImage(
-              tmdbSized(imageUrl, 'w342'),
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => _PosterFallback(title: title),
-            ),
-            if (rating != null && rating! > 0)
-              Positioned(top: 6, left: 6, child: RatingBadge(rating!)),
-            if (badge != null) Positioned(top: 6, right: 6, child: badge!),
-            if (progress != null)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: LinearProgressIndicator(
-                  value: progress!.clamp(0.0, 1.0),
-                  minHeight: 3.5,
-                  backgroundColor: Colors.black54,
-                ),
-              ),
-          ],
-        ),
+      child: PosterImage(
+        title: title,
+        url: imageUrl,
+        rating: rating,
+        progress: progress,
+        badge: badge,
       ),
     );
     final body = Column(
@@ -246,6 +227,125 @@ class PosterCard extends StatelessWidget {
         onTap: onTap,
         onLongPress: onLongPress,
         child: body,
+      ),
+    );
+  }
+}
+
+/// The picture part of a poster: rounded, with rating, badge and progress.
+class PosterImage extends StatelessWidget {
+  const PosterImage({
+    super.key,
+    required this.title,
+    required this.url,
+    this.rating,
+    this.progress,
+    this.badge,
+  });
+
+  final String title;
+  final String? url;
+  final double? rating;
+  final double? progress;
+  final Widget? badge;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          AppNetworkImage(
+            tmdbSized(url, 'w342'),
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => _PosterFallback(title: title),
+          ),
+          if (rating != null && rating! > 0)
+            Positioned(top: 7, left: 7, child: RatingBadge(rating!)),
+          if (badge != null) Positioned(top: 7, right: 7, child: badge!),
+          if (progress != null)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: LinearProgressIndicator(
+                value: progress!.clamp(0.0, 1.0),
+                minHeight: 3.5,
+                backgroundColor: Colors.black54,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The one loud button: starts the film.
+class PlayButton extends StatelessWidget {
+  const PlayButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.onLongPress,
+    this.expand = false,
+    this.busy = false,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final bool expand;
+
+  /// Looking for the video: a spinner takes the icon's place.
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: Ink(
+        decoration: const BoxDecoration(gradient: AppColors.flame),
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 52),
+            padding: const EdgeInsets.fromLTRB(18, 8, 24, 8),
+            child: Row(
+              mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (busy)
+                  const Padding(
+                    padding: EdgeInsets.all(5),
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2.5, color: AppColors.onEmber),
+                    ),
+                  )
+                else
+                  const Icon(Icons.play_arrow_rounded, color: AppColors.onEmber, size: 28),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppColors.onEmber,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -404,20 +504,19 @@ class SettingsGroup extends StatelessWidget {
         children: [
           if (title != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
+              padding: const EdgeInsets.fromLTRB(4, 12, 4, 10),
               child: Text(
-                title!.toUpperCase(),
-                style: TextStyle(
-                  fontSize: 11.5,
+                title!,
+                style: const TextStyle(
+                  fontSize: 17,
                   fontWeight: FontWeight.w800,
-                  letterSpacing: 0.8,
-                  color: context.cs.primary,
+                  letterSpacing: -0.3,
                 ),
               ),
             ),
           Material(
             color: context.card,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(20),
             clipBehavior: Clip.antiAlias,
             child: Column(children: tiles),
           ),

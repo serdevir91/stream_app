@@ -30,7 +30,8 @@ class LibraryScreen extends ConsumerWidget {
         appBar: AppBar(
           title: Text(text.t('library_title')),
           bottom: TabBar(
-            isScrollable: false,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
             tabs: [
               Tab(text: text.t('my_list')),
               Tab(text: text.t('watched_movies')),
@@ -44,9 +45,6 @@ class LibraryScreen extends ConsumerWidget {
                             : 'Downloads',
               ),
             ],
-            indicatorColor: Colors.cyanAccent,
-            labelColor: Theme.of(context).colorScheme.onSurface,
-            unselectedLabelColor: Colors.grey,
           ),
         ),
         body: TabBarView(
@@ -188,7 +186,7 @@ class LibraryScreen extends ConsumerWidget {
           )
         else
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            padding: EdgeInsets.fromLTRB(16, 12, 16, 24 + MediaQuery.paddingOf(context).bottom),
             sliver: SliverGrid.builder(
               gridDelegate: posterGridDelegate(context),
               itemCount: items.length,

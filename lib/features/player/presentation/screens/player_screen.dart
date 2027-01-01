@@ -3,7 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 import '../../../../core/theme/theme_x.dart';
 
+import '../../../../core/subtitles/video_name.dart';
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -36,11 +39,21 @@ import '../../../../core/settings/app_settings.dart';
 import '../../data/repositories/watch_history_repository.dart';
 import '../widgets/playback_bridge.dart';
 import '../widgets/player_controls.dart';
+import '../subtitles/subtitle_panel.dart';
+import '../subtitles/subtitle_session.dart';
+import '../../../../core/player/player_device.dart';
 import '../../../search/presentation/providers/search_provider.dart';
 import '../../domain/entities/watch_history.dart';
 import '../../../../core/settings/app_settings_provider.dart';
+import '../../../../core/theme/app_theme.dart';
 
 class PlayerScreen extends ConsumerStatefulWidget {
+  /// Id for a file or link opened by hand. It keeps its place in the film,
+  /// but stays out of "continue watching" and the sync server.
+  static String openedId(String source) =>
+      'open:${sha1.convert(utf8.encode(source))}';
+  static bool isOpened(String mediaId) => mediaId.startsWith('open:');
+
   final String mediaId;
   final String title;
   final String type; // 'movie' or 'tv'
@@ -60,6 +73,10 @@ class PlayerScreen extends ConsumerStatefulWidget {
   final String? nextEpisodeTitle;
   final int? totalEpisodesInSeason;
   final bool preferAnimeSources;
+  /// File name of a video opened by hand, when the address does not show it.
+  final String? sourceName;
+
+  /// A path, or a content:// address from Android's file picker.
   final String? localVideoPath;
   final String? localSubtitlePath;
   final String? preferredPlayer;
@@ -85,6 +102,7 @@ class PlayerScreen extends ConsumerStatefulWidget {
     this.nextEpisodeTitle,
     this.totalEpisodesInSeason,
     this.preferAnimeSources = false,
+    this.sourceName,
     this.localVideoPath,
     this.localSubtitlePath,
     this.preferredPlayer,
@@ -130,6 +148,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
   vp.VideoPlayerController? _nativeController;
   VlcPlayerController? _vlcViewController;
   int _selectedSubtitleTrackIndex = -1;
+  late final SubtitleSession _subs;
+  bool _canPip = false;
+  bool _panelOpen = false;
   OnlineSubtitleResult? _activeOnlineSubtitle;
   bool _nativeSubtitlesEnabled = true;
   bool _embedSubtitlesEnabled = true;
@@ -187,6 +208,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     };
     final bridge = _bridge;
     if (bridge != null) {
+      final height = _settings.preferredHeight;
+      if (height != null) unawaited(_applyPreferredQuality(bridge, height));
       // Save the moment playback pauses, not only on the 15 s timer.
       var wasPlaying = bridge.state.value.playing;
       bridge.state.addListener(() {
@@ -205,6 +228,21 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     }
     return _bridge;
   }
+  /// Opens adaptive streams in the quality chosen in Settings.
+  Future<void> _applyPreferredQuality(PlaybackBridge bridge, int height) async {
+    for (var i = 0; i < 20 && identical(bridge, _bridge) && !_isDisposed; i++) {
+      if (bridge.state.value.duration > Duration.zero) {
+        try {
+          await bridge.preferHeight(height);
+        } catch (e) {
+          debugPrint('Preferred quality: $e');
+        }
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+  }
+
   String? _currentMirrorName;
 
   String get _selectedVideoPlayer {
@@ -290,6 +328,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     _subtitleDelaySeconds =
         SubtitlePrefs.offsetFor(widget.mediaId) ??
         ref.read(appSettingsProvider).defaultSubtitleOffset;
+    _subs = SubtitleSession(search: _searchSubtitles)..addListener(_onSubtitles);
+    unawaited(PlayerDevice.canPip().then((ok) {
+      if (mounted && ok) setState(() => _canPip = true);
+    }));
+    _chosenOrientation = _onTop?._chosenOrientation;
+    _onTop = this;
     _enterFullscreenMode();
     _armControlsAutoHide();
     _configureAudioSession();
@@ -319,7 +363,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
           setState(() {
             _resolvedNextSeasonNumber = widget.season;
             _resolvedNextEpisodeNumber = widget.episode + 1;
-            _resolvedNextEpisodeTitle = '${currentSeason.name.isNotEmpty ? currentSeason.name : "Sezon ${currentSeason.seasonNumber}"} • ${widget.episode + 1}. Bölüm';
+            _resolvedNextEpisodeTitle = _episodeLine(currentSeason.name, currentSeason.seasonNumber, widget.episode + 1);
           });
         }
       } else if (currentSeasonIdx + 1 < ordered.length) {
@@ -328,7 +372,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
           setState(() {
             _resolvedNextSeasonNumber = nextSeason.seasonNumber;
             _resolvedNextEpisodeNumber = 1;
-            _resolvedNextEpisodeTitle = '${nextSeason.name.isNotEmpty ? nextSeason.name : "Sezon ${nextSeason.seasonNumber}"} • 1. Bölüm';
+            _resolvedNextEpisodeTitle = _episodeLine(nextSeason.name, nextSeason.seasonNumber, 1);
           });
         }
       }
@@ -440,6 +484,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     } catch (_) {}
   }
 
+  String _episodeLine(String season, int number, int episode) {
+    final text = ref.read(appTextProvider);
+    final name = season.isNotEmpty ? season : '${text.t('season')} $number';
+    return '$name • ${text.t('episode')} $episode';
+  }
+
   void _reinitializeDirectPlayer() {
     final url = _currentStreamUrl;
     if (url == null || url.isEmpty || _isDisposed) return;
@@ -450,7 +500,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
           url,
           seekMs: _savedPositionMs,
           headers: _headersForStream(url),
-        ).then((_) => _attachOnlineSubtitle(url)),
+        ).then((_) => _startSubtitles(url, headers: _headersForStream(url))),
       );
     } else {
       final player = Player();
@@ -472,14 +522,75 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       );
       _ensureDirectPlaybackStarts(player);
       _startProgressAutosave();
-      unawaited(_attachOnlineSubtitle(url));
+      unawaited(_startSubtitles(url, headers: _headersForStream(url)));
     }
   }
 
-  Future<void> _initNativePlayer(
+  /// Position of the last healthy frame: the engine forgets it on an error.
+  int _lastGoodMs = 0;
+  bool _connectionLost = false;
+
+  void _watchNativePlayer(vp.VideoPlayerController ctrl) {
+    void listen() {
+      final v = ctrl.value;
+      if (!v.hasError) {
+        final ms = v.position.inMilliseconds;
+        if (ms > 0) _lastGoodMs = ms;
+        return;
+      }
+      ctrl.removeListener(listen);
+      if (_isDisposed || !identical(ctrl, _nativeController)) return;
+      debugPrint('Playback stopped: ${v.errorDescription}');
+      unawaited(_reconnect());
+    }
+
+    ctrl.addListener(listen);
+  }
+
+  /// Picks the film up where it stopped after the network dropped.
+  Future<void> _reconnect() async {
+    final url = _currentStreamUrl;
+    if (_isDisposed || !mounted || url == null || url.isEmpty) return;
+    final resumeAt = _lastGoodMs;
+    var gen = _nativeInitGen;
+    final lost = _nativeController;
+    setState(() {
+      _connectionLost = true;
+      _nativeController = null;
+      _errorMessageKey = null;
+      _isLoading = true;
+      _loadingStatusKey = 'reconnecting';
+    });
+    unawaited(lost?.dispose().catchError((_) {}));
+    for (final wait in const [1, 3, 6, 10]) {
+      await Future<void>.delayed(Duration(seconds: wait));
+      if (_isDisposed || !mounted || gen != _nativeInitGen || !_isDirectLink) return;
+      final back = await _initNativePlayer(
+        url,
+        seekMs: resumeAt,
+        headers: _headersForStream(url),
+        reconnecting: true,
+      );
+      if (back) {
+        _connectionLost = false;
+        return;
+      }
+      gen = _nativeInitGen;
+    }
+    if (_isDisposed || !mounted) return;
+    setState(() {
+      _isLoading = false;
+      _errorMessageKey = 'connection_lost';
+    });
+  }
+
+  /// True when the native engine is playing. With [reconnecting] a failure is
+  /// reported to the caller instead of handing the link to the other engine.
+  Future<bool> _initNativePlayer(
     String url, {
     int seekMs = 0,
     Map<String, String>? headers,
+    bool reconnecting = false,
   }) async {
     final gen = ++_nativeInitGen;
     final prevNative = _nativeController;
@@ -503,7 +614,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       if (_isDisposed || gen != _nativeInitGen) {
         // Superseded by another source while initializing.
         ctrl.dispose();
-        return;
+        return false;
       }
       // Seek first, then play, so the stream buffers once at the resume
       // point instead of at 0 and again after the seek.
@@ -513,17 +624,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       await ctrl.play();
       if (_isDisposed || gen != _nativeInitGen) {
         ctrl.dispose();
-        return;
+        return false;
       }
       setState(() {
         _nativeController = ctrl;
         _isLoading = false;
       });
+      _watchNativePlayer(ctrl);
       _startProgressAutosave();
+      return true;
     } catch (e) {
       debugPrint('Native player init failed: $e');
       ctrl.dispose();
-      if (_isDisposed || gen != _nativeInitGen) return;
+      if (_isDisposed || gen != _nativeInitGen || reconnecting) return false;
       // Fallback to media_kit
       final player = Player();
       final controller = VideoController(player);
@@ -535,71 +648,218 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       player.open(Media(url, httpHeaders: headers), play: true);
       _ensureDirectPlaybackStarts(player);
       _startProgressAutosave();
+      return false;
     }
   }
 
-  Future<void> _attachOnlineSubtitle(String streamUrl) async {
+  /// Subtitles for direct playback: what came with the stream first, then a
+  /// search, then the timing check against the sound.
+  Future<void> _startSubtitles(
+    String url, {
+    Map<String, String>? headers,
+    bool isLocal = false,
+    bool sync = true,
+  }) async {
     if (_isDisposed || !_isDirectLink) return;
-
-    // Check if current stream has attached subtitle tracks (e.g. from anime provider)
-    final matchedStream = _availableStreams.firstWhere(
-      (s) => s['url'] == streamUrl,
+    final matched = _availableStreams.firstWhere(
+      (s) => s['url'] == url,
       orElse: () => const {},
     );
-    final streamSubs = matchedStream['subtitles'] as List<dynamic>?;
-    if (streamSubs != null && streamSubs.isNotEmpty) {
-      final preferred = widget.subtitleLanguage.toLowerCase();
-      Map<String, dynamic>? chosenSub;
-      for (final s in streamSubs) {
-        if (s is Map) {
-          final lang = (s['language'] ?? '').toString().toLowerCase();
-          if (lang == preferred ||
-              (preferred == 'tr' && (lang == 'tr' || lang == 'tur')) ||
-              (preferred == 'en' && (lang == 'en' || lang == 'eng'))) {
-            chosenSub = Map<String, dynamic>.from(s);
-            break;
-          }
-        }
-      }
-      chosenSub ??= streamSubs.first is Map ? Map<String, dynamic>.from(streamSubs.first as Map) : null;
-      if (chosenSub != null && chosenSub['url'] != null) {
-        final subResult = OnlineSubtitleResult(
-          url: chosenSub['url'].toString(),
-          label: chosenSub['label']?.toString() ?? chosenSub['language']?.toString() ?? 'Subtitle',
-          languageCode: chosenSub['language']?.toString() ?? 'tr',
-          format: chosenSub['format']?.toString() ?? 'vtt',
-        );
-        await _activateDirectSubtitle(subResult);
-        return;
-      }
+    final attached = matched['subtitles'];
+    if (attached is List) {
+      _subs.addChoices([
+        for (final s in attached.whereType<Map>())
+          if ((s['url'] ?? '').toString().isNotEmpty)
+            SubtitleChoice(
+              OnlineSubtitleResult(
+                url: s['url'].toString(),
+                label: (s['label'] ?? s['language'] ?? '').toString(),
+                languageCode: shortLanguage((s['language'] ?? s['lang'] ?? 'und').toString()),
+                format: (s['format'] ?? '').toString(),
+              ),
+              SubtitleOrigin.stream,
+            ),
+      ]);
     }
-
+    _playingVideo = (url: url, headers: headers, isLocal: isLocal);
     final settings = ref.read(appSettingsProvider);
     if (!settings.autoSelectSubtitle) return;
+    await _subs.start(
+      {widget.subtitleLanguage, 'en'}.toList(),
+      autoSync: sync && settings.autoSyncSubtitles,
+      video: () async {
+        // On mobile data the check waits for the viewer's tap.
+        if (!isLocal && await PlayerDevice.metered()) return null;
+        return _videoForSync(settle: true);
+      },
+    );
+  }
 
+  ({String url, Map<String, String>? headers, bool isLocal})? _playingVideo;
+
+  /// The playing video once its length is known. With [settle] it also lets
+  /// playback buffer first, so the check never delays the picture.
+  Future<PlayingVideo?> _videoForSync({bool settle = false}) async {
+    final v = _playingVideo;
+    if (v == null) return null;
+    final since = Stopwatch()..start();
+    while (!_isDisposed && v == _playingVideo) {
+      final s = _currentBridge()?.state.value;
+      if (s != null && s.duration > Duration.zero) {
+        final ahead = s.buffered - s.position;
+        final ready = !settle ||
+            v.isLocal ||
+            ahead > const Duration(seconds: 15) ||
+            since.elapsed > const Duration(seconds: 12);
+        if (ready) {
+          return PlayingVideo(
+            url: v.url,
+            headers: v.headers,
+            isLocal: v.isLocal,
+            metered: !v.isLocal && await PlayerDevice.metered(),
+            duration: s.duration,
+          );
+        }
+      }
+      if (since.elapsed > const Duration(seconds: 40)) return null;
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
+    return null;
+  }
+
+  Future<List<OnlineSubtitleResult>> _searchSubtitles(String language) async {
+    final url = _currentStreamUrl;
     final repo = ref.read(onlineSubtitleRepositoryProvider);
     final imdbId = await repo.resolveImdbId(
       mediaId: widget.mediaId,
       mediaType: _normalizedMediaType,
-      streamUrl: streamUrl,
+      streamUrl: url,
     );
-    if (imdbId == null || _isDisposed || _currentStreamUrl != streamUrl) {
-      return;
+    if (imdbId == null) {
+      final found = VideoName.parse(widget.sourceName ?? widget.localVideoPath ?? url ?? '');
+      final tv = _isTvPlayback;
+      return repo.findSubtitlesByName(
+        // An opened file is named after itself; the catalogue knows better.
+        PlayerScreen.isOpened(widget.mediaId)
+            ? found
+            : VideoName(
+                title: widget.title,
+                year: found.year,
+                season: tv ? widget.season : null,
+                episode: tv ? widget.episode : null,
+              ),
+        languageCode: language,
+        releaseHint: url == null ? null : _currentReleaseHint(url),
+      );
     }
-
-    final subtitle = await repo.findBestSubtitle(
+    return repo.findSubtitles(
       imdbId: imdbId,
       mediaType: _normalizedMediaType,
       season: widget.season,
       episode: widget.episode,
-      languageCode: widget.subtitleLanguage,
-      releaseHint: _currentReleaseHint(streamUrl),
+      languageCode: language,
+      releaseHint: url == null ? null : _currentReleaseHint(url),
     );
-    if (subtitle == null || _isDisposed || _currentStreamUrl != streamUrl) {
+  }
+
+  /// The session found, changed or timed a subtitle.
+  void _onSubtitles() {
+    if (_isDisposed || !mounted) return;
+    final doc = _subs.document;
+    if (identical(doc, _parsedCaptions)) return;
+    setState(() {
+      _parsedCaptions = doc;
+      _activeOnlineSubtitle = _subs.active?.subtitle;
+      _selectedSubtitleTrackIndex = doc.isEmpty ? -1 : -2;
+      _directCaptionText = '';
+      _subtitleScale = 1.0;
+      // Times taken from the sound need no further guess or old correction.
+      _subtitleScaleChecked = _subs.synced;
+      _subtitleDelaySeconds =
+          _subs.synced ? 0 : SubtitlePrefs.offsetFor(widget.mediaId) ?? _settings.defaultSubtitleOffset;
+    });
+    final player = _player;
+    if (player != null && doc.isNotEmpty) {
+      unawaited(player.setSubtitleTrack(SubtitleTrack.no()).catchError((_) {}));
+    }
+    _startDirectSubtitleListener();
+  }
+
+  SubtitleControls _subtitleControls() {
+    final tracks = (_player?.state.tracks.subtitle ?? const <SubtitleTrack>[])
+        .where((t) => t.id != 'auto' && t.id != 'no')
+        .toList();
+    return SubtitleControls(
+      session: _subs,
+      language: widget.subtitleLanguage,
+      canSearch: widget.mediaId.isNotEmpty,
+      offset: _subtitleDelaySeconds,
+      onOffset: _updateSubtitleDelay,
+      onOff: () {
+        unawaited(_player?.setSubtitleTrack(SubtitleTrack.no()));
+        setState(() => _selectedSubtitleTrackIndex = -1);
+        _subs.turnOff();
+      },
+      onSelect: (c) => unawaited(_pickSubtitle(c)),
+      onSync: ({required wholeFilm}) => unawaited(() async {
+        final v = await _videoForSync();
+        if (v != null) await _subs.sync(v, wholeFilm: wholeFilm);
+      }()),
+      onFind: (language) => unawaited(_subs.find(language)),
+      onAddFile: () => unawaited(_addSubtitleFile()),
+      embedded: [
+        for (var i = 0; i < tracks.length; i++)
+          EmbeddedTrack(
+            label: tracks[i].title ?? tracks[i].language ?? '${i + 1}',
+            selected: _selectedSubtitleTrackIndex == i,
+            onSelect: () {
+              _subs.turnOff();
+              unawaited(_player?.setSubtitleTrack(tracks[i]));
+              setState(() => _selectedSubtitleTrackIndex = i);
+            },
+          ),
+      ],
+    );
+  }
+
+  Future<void> _pickSubtitle(SubtitleChoice choice) async {
+    final ok = await _subs.select(choice);
+    if (!ok) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ref.read(appTextProvider).t('sub_file_failed'))),
+        );
+      }
       return;
     }
+    // A pick by hand is checked too, but never swapped for another file.
+    if (choice.match == null &&
+        _settings.autoSyncSubtitles &&
+        !await PlayerDevice.metered()) {
+      final v = await _videoForSync();
+      if (v != null && identical(_subs.active, choice)) {
+        await _subs.sync(v, onlyActive: true);
+      }
+    }
+  }
 
-    await _activateDirectSubtitle(subtitle);
+  Future<void> _addSubtitleFile() async {
+    final picked = await FilePicker.platform.pickFiles();
+    final path = picked?.files.single.path;
+    if (path == null || _isDisposed) return;
+    final choice = SubtitleChoice(
+      OnlineSubtitleResult(
+        url: path,
+        label: picked!.files.single.name,
+        languageCode: widget.subtitleLanguage,
+        format: path.split('.').last.toLowerCase(),
+      ),
+      SubtitleOrigin.file,
+    );
+    _subs.addChoices([choice]);
+    await _pickSubtitle(
+      _subs.choices.firstWhere((c) => c.subtitle.url == path, orElse: () => choice),
+    );
   }
 
   /// HTTP headers a stream needs (Referer, Origin, User-Agent). Sources put
@@ -629,39 +889,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     ].whereType<Object>().map((e) => e.toString()).where((e) => e.isNotEmpty);
     final joined = parts.join(' ');
     return joined.isEmpty ? null : joined;
-  }
-
-  /// Loads [subtitle] into the overlay. Every engine (media_kit, VLC,
-  /// ExoPlayer) shows external subtitles only through this overlay, so one
-  /// offset and one clock apply everywhere.
-  Future<void> _activateDirectSubtitle(OnlineSubtitleResult subtitle) async {
-    final streamAtStart = _currentStreamUrl;
-    try {
-      final doc = await _loadSubtitleDocument(subtitle);
-      if (_isDisposed || !mounted || _currentStreamUrl != streamAtStart) return;
-      if (doc.isEmpty) {
-        debugPrint('Subtitle had no cues: ${subtitle.label}');
-        return;
-      }
-      setState(() {
-        _activeOnlineSubtitle = subtitle;
-        _parsedCaptions = doc;
-        _nativeSubtitlesEnabled = true;
-        _selectedSubtitleTrackIndex = -2;
-        _directCaptionText = '';
-        _subtitleScale = 1.0;
-        _subtitleScaleChecked = false;
-      });
-      final player = _player;
-      if (player != null) {
-        try {
-          await player.setSubtitleTrack(SubtitleTrack.no());
-        } catch (_) {}
-      }
-      _startDirectSubtitleListener();
-    } catch (e) {
-      debugPrint('Subtitle load failed: $e');
-    }
   }
 
   Future<void> _attachOnlineSubtitleToEmbed(
@@ -911,7 +1138,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     _subtitleDelaySeconds = double.parse(
       newDelay.toStringAsFixed(2),
     ).clamp(-30.0, 30.0);
-    unawaited(SubtitlePrefs.setOffset(widget.mediaId, _subtitleDelaySeconds));
+    // A nudge on top of a timed file says nothing about the next episode.
+    if (!_subs.synced) {
+      unawaited(SubtitlePrefs.setOffset(widget.mediaId, _subtitleDelaySeconds));
+    }
     unawaited(_updateEmbedSubtitleText());
     setState(() {});
   }
@@ -1306,23 +1536,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
 
     if (_parsedCaptions.isEmpty) {
       try {
+        // No engine runs in the app here, so there is nothing to time against.
         if (isLocal) {
-          if (localSubtitlePath != null &&
-              localSubtitlePath.isNotEmpty &&
-              await File(localSubtitlePath).exists()) {
-            await _activateDirectSubtitle(
-              OnlineSubtitleResult(
-                url: localSubtitlePath,
-                label: 'Subtitle',
-                languageCode: widget.subtitleLanguage,
-                format: 'srt',
-              ),
-            );
-          }
+          await _startLocalSubtitles(source, localSubtitlePath, sync: false);
         } else {
-          await _attachOnlineSubtitle(source).timeout(
-            const Duration(seconds: 10),
-          );
+          await _startSubtitles(
+            source,
+            headers: _headersForStream(source),
+            sync: false,
+          ).timeout(const Duration(seconds: 10));
         }
       } catch (e) {
         debugPrint('External subtitle prep: $e');
@@ -1487,8 +1709,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       _directCaptionText = '';
     });
 
+    final isContent = filePath.startsWith('content://');
     final file = File(filePath);
-    if (!await file.exists()) {
+    if (!isContent && !await file.exists()) {
       setState(() {
         _errorMessageKey = 'source_not_found';
         _isLoading = false;
@@ -1496,7 +1719,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       return;
     }
 
-    if (_externalTarget != null) {
+    if (_externalTarget != null && !isContent) {
       await _playExternally(
         filePath,
         _resumePositionMs(),
@@ -1505,13 +1728,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       return;
     }
 
+    final resumeMs = _resumePositionMs();
     final isHls = filePath.toLowerCase().endsWith('.m3u8');
     final effectiveUrl = isHls
         ? await LocalMediaServer.instance.getServedUrl(filePath)
         : filePath;
 
     try {
-      if (_useVlcPlayer) {
+      if (_useVlcPlayer && !isContent) {
         final options = VlcPlayerOptions(
           advanced: VlcAdvancedOptions([
             VlcAdvancedOptions.networkCaching(2000),
@@ -1540,12 +1764,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       } else if (_useNativePlayer) {
         final ctrl = isHls
             ? vp.VideoPlayerController.networkUrl(Uri.parse(effectiveUrl))
+            : isContent
+            ? vp.VideoPlayerController.contentUri(Uri.parse(filePath))
             : vp.VideoPlayerController.file(file);
         await ctrl.initialize();
         if (_isDisposed) {
           ctrl.dispose();
           return;
         }
+        if (resumeMs > 0) await ctrl.seekTo(Duration(milliseconds: resumeMs));
         await ctrl.play();
         setState(() {
           _nativeController = ctrl;
@@ -1557,25 +1784,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         final player = Player();
         _player = player;
         _videoController = VideoController(player);
-        await player.open(Media(effectiveUrl), play: true);
+        await player.open(Media(
+            effectiveUrl,
+            start: resumeMs > 0 ? Duration(milliseconds: resumeMs) : null,
+          ), play: true);
         setState(() {
           _isLoading = false;
         });
         _startProgressAutosave();
       }
 
-      if (localSubtitlePath != null && localSubtitlePath.isNotEmpty) {
-        final subFile = File(localSubtitlePath);
-        if (await subFile.exists()) {
-          final subtitle = OnlineSubtitleResult(
-            url: localSubtitlePath,
-            label: 'Yerel Altyazı',
-            languageCode: widget.subtitleLanguage,
-            format: 'srt',
-          );
-          await _activateDirectSubtitle(subtitle);
-        }
-      }
+      unawaited(_startLocalSubtitles(effectiveUrl, localSubtitlePath));
     } catch (e) {
       debugPrint('Local playback init failed: $e');
       if (_useNativePlayer && _player == null) {
@@ -1584,11 +1803,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
           final player = Player();
           _player = player;
           _videoController = VideoController(player);
-          await player.open(Media(effectiveUrl), play: true);
+          await player.open(Media(
+            effectiveUrl,
+            start: resumeMs > 0 ? Duration(milliseconds: resumeMs) : null,
+          ), play: true);
           setState(() {
             _isLoading = false;
           });
           _startProgressAutosave();
+          unawaited(_startLocalSubtitles(effectiveUrl, localSubtitlePath));
           return;
         } catch (_) {}
       }
@@ -1598,6 +1821,26 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         _isLoading = false;
       });
     }
+  }
+
+  Future<void> _startLocalSubtitles(
+    String url,
+    String? path, {
+    bool sync = true,
+  }) async {
+    if (path != null && path.isNotEmpty && File(path).existsSync()) {
+      _subs.addChoices([
+        SubtitleChoice(
+          OnlineSubtitleResult(
+            url: path,
+            label: path.split('/').last,
+            languageCode: widget.subtitleLanguage,
+          ),
+          SubtitleOrigin.file,
+        ),
+      ]);
+    }
+    await _startSubtitles(url, isLocal: true, sync: sync);
   }
 
   Future<void> _backgroundFetchAvailableStreams() async {
@@ -1623,38 +1866,44 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     } catch (_) {}
   }
 
+  /// The side the viewer asked for with the rotate button, or null while the
+  /// phone decides. Turning the screen sends a "resumed" event, so the choice
+  /// has to outlive [_enterFullscreenMode].
+  Orientation? _chosenOrientation;
+
+  /// The player on top. The next episode replaces the screen and starts before
+  /// the old one is disposed, which must then leave the device state alone.
+  static _PlayerScreenState? _onTop;
+
   void _enterFullscreenMode() {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    if (!kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS)) {
-      SystemChrome.setPreferredOrientations(const [
+    _applyOrientation();
+  }
+
+  void _applyOrientation() {
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS)) {
+      return;
+    }
+    SystemChrome.setPreferredOrientations([
+      if (_chosenOrientation != Orientation.landscape) ...const [
         DeviceOrientation.portraitUp,
         DeviceOrientation.portraitDown,
+      ],
+      if (_chosenOrientation != Orientation.portrait) ...const [
         DeviceOrientation.landscapeLeft,
         DeviceOrientation.landscapeRight,
-      ]);
-    }
+      ],
+    ]);
   }
 
   void _toggleOrientation() {
-    if (!kIsWeb &&
-        (defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS)) {
-      final isPortrait =
-          MediaQuery.of(context).orientation == Orientation.portrait;
-      if (isPortrait) {
-        SystemChrome.setPreferredOrientations(const [
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ]);
-      } else {
-        SystemChrome.setPreferredOrientations(const [
-          DeviceOrientation.portraitUp,
-          DeviceOrientation.portraitDown,
-        ]);
-      }
-    }
+    _chosenOrientation =
+        MediaQuery.of(context).orientation == Orientation.portrait
+        ? Orientation.landscape
+        : Orientation.portrait;
+    _applyOrientation();
   }
 
   void _restoreSystemUiMode() {
@@ -1677,7 +1926,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       }
       // Keep the controls up while paused.
       final b = _bridge;
-      if (b != null && _isDirectLink && !b.state.value.playing) {
+      if (b != null &&
+          _isDirectLink &&
+          (_panelOpen || !b.state.value.playing)) {
         _armControlsAutoHide();
         return;
       }
@@ -1878,6 +2129,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       isDirectLink = false;
     }
 
+    _playingVideo = null;
+    _subs.reset();
+    _connectionLost = false;
+    _lastGoodMs = 0;
     final previousPlayer = _player;
     final previousWindowsController = _windowsEmbedController;
     final previousVlc = _vlcViewController;
@@ -1974,14 +2229,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
           unawaited(_resumeVlcAt(vlc, resumeMs));
         }
         _startProgressAutosave();
-        unawaited(_attachOnlineSubtitle(streamUrl));
+        unawaited(_startSubtitles(streamUrl, headers: _headersForStream(streamUrl)));
       } else if (_useNativePlayer) {
         await _initNativePlayer(
           streamUrl,
           seekMs: resumeMs,
           headers: _headersForStream(streamUrl),
         );
-        unawaited(_attachOnlineSubtitle(streamUrl));
+        unawaited(_startSubtitles(streamUrl, headers: _headersForStream(streamUrl)));
       } else {
         final player = Player();
         _player = player;
@@ -1999,7 +2254,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
           _resumePending = true;
           _seekAfterReady(player, resumeMs);
         }
-        unawaited(_attachOnlineSubtitle(streamUrl));
+        unawaited(_startSubtitles(streamUrl, headers: _headersForStream(streamUrl)));
       }
     } else {
       final localizedUrl = _applyEmbedSubtitleLanguage(streamUrl);
@@ -3326,6 +3581,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       return;
     }
 
+    if (_connectionLost) {
+      unawaited(_reconnect());
+      return;
+    }
+
     setState(() {
       _errorMessageKey = null;
       _errorMessageParam = null;
@@ -3411,10 +3671,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
     }
 
     if (finalSample != null) unawaited(_writeProgress(finalSample));
-    WakelockPlus.disable();
-    _restoreSystemUiMode();
+    if (identical(_onTop, this)) {
+      _onTop = null;
+      WakelockPlus.disable();
+      _restoreSystemUiMode();
+      unawaited(PlayerDevice.resetBrightness());
+    }
     _bridge?.dispose();
     _bridge = null;
+    _subs
+      ..removeListener(_onSubtitles)
+      ..dispose();
     _directCaption.dispose();
     _embedCaption.dispose();
     super.dispose();
@@ -3453,13 +3720,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
               children: [
                 const Icon(
                   Icons.error_outline,
-                  color: Colors.redAccent,
+                  color: AppColors.ember,
                   size: 48,
                 ),
                 const SizedBox(height: 16),
                 Text(
                   errorMessage,
-                  style: const TextStyle(color: Colors.redAccent, fontSize: 16),
+                  style: const TextStyle(color: AppColors.ember, fontSize: 16),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 16),
@@ -3484,7 +3751,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
               controller: _vlcViewController!,
               aspectRatio: 16 / 9,
               placeholder: const Center(
-                child: CircularProgressIndicator(color: Colors.redAccent),
+                child: CircularProgressIndicator(color: AppColors.ember),
               ),
             ),
           )
@@ -3579,7 +3846,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
                   : null,
               sourceLabel: _currentMirrorName?.replaceAll('VidBox - ', ''),
               visible: _showOverlayControls,
-              onToggleVisible: _toggleOverlayControls,
+              onShow: () {
+                setState(() => _showOverlayControls = true);
+                _armControlsAutoHide();
+              },
+              onHide: () {
+                _overlayControlsTimer?.cancel();
+                setState(() => _showOverlayControls = false);
+              },
+              onPanelChanged: (open) {
+                _panelOpen = open;
+                _armControlsAutoHide();
+              },
               onInteraction: _armControlsAutoHide,
               onBack: () {
                 _stopAllPlayback();
@@ -3587,9 +3865,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
               },
               fit: _videoFit,
               onFitChanged: (f) => setState(() => _videoFit = f),
-              onSources: _showMirrorSelectorSheet,
-              onSubtitles: _showSubtitleSelector,
-              onExternal: ExternalPlayerService.isSupported
+              subtitles: _subtitleControls(),
+              onSources: _availableStreams.length > 1 ? _showMirrorSelectorSheet : null,
+              onPip: _canPip
+                  ? () {
+                      setState(() => _showOverlayControls = false);
+                      unawaited(PlayerDevice.enterPip(
+                          bridge.videoSize ?? const Size(16, 9)));
+                    }
+                  : null,
+              onExternal: ExternalPlayerService.isSupported &&
+                      !(widget.localVideoPath ?? '').startsWith('content://')
                   ? () => unawaited(_pickExternalPlayer())
                   : null,
               onRotate: (defaultTargetPlatform == TargetPlatform.android ||
@@ -3812,37 +4098,50 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
 
   Widget _buildCaption(ValueListenable<String> caption) {
     final size = MediaQuery.sizeOf(context);
-    final fontSize = (size.shortestSide / 20).clamp(16.0, 30.0);
-    return Positioned(
+    final base = (size.shortestSide / 20).clamp(15.0, 32.0);
+    return AnimatedPositioned(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
       left: 24,
       right: 24,
-      bottom: _showOverlayControls ? 112 : 28,
+      bottom: _showOverlayControls ? 104 : size.height * 0.055,
       child: IgnorePointer(
-        child: ValueListenableBuilder<String>(
-          valueListenable: caption,
-          builder: (context, value, _) {
+        child: ListenableBuilder(
+          listenable: Listenable.merge([caption, SubtitlePrefs.textScale, PlayerDevice.inPip]),
+          builder: (context, _) {
+            final value = caption.value;
             if (value.isEmpty) return const SizedBox.shrink();
-            return Center(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.62),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  child: Text(
-                    value,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: fontSize,
-                      fontWeight: FontWeight.w600,
-                      height: 1.25,
-                      shadows: const [Shadow(blurRadius: 3, color: Colors.black)],
-                    ),
+            final fontSize =
+                PlayerDevice.inPip.value ? 9.0 : base * SubtitlePrefs.textScale.value;
+            final style = TextStyle(
+              fontSize: fontSize,
+              fontWeight: FontWeight.w600,
+              height: 1.28,
+            );
+            // An outline reads on any picture without covering it.
+            return Stack(
+              alignment: Alignment.center,
+              children: [
+                Text(
+                  value,
+                  textAlign: TextAlign.center,
+                  style: style.copyWith(
+                    foreground: Paint()
+                      ..style = PaintingStyle.stroke
+                      ..strokeWidth = fontSize * 0.2
+                      ..strokeJoin = StrokeJoin.round
+                      ..color = const Color(0xE6000000),
                   ),
                 ),
-              ),
+                Text(
+                  value,
+                  textAlign: TextAlign.center,
+                  style: style.copyWith(
+                    color: Colors.white,
+                    shadows: const [Shadow(blurRadius: 6, color: Colors.black87)],
+                  ),
+                ),
+              ],
             );
           },
         ),
@@ -4242,7 +4541,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         color: Colors.white,
         size: 22,
       ),
-      tooltip: 'Ekranı Döndür (Yatay / Dikey)',
+      tooltip: ref.read(appTextProvider).t('rotate'),
       onPressed: () {
         _armControlsAutoHide();
         _toggleOrientation();
@@ -4429,7 +4728,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
         color: Colors.white,
         size: 22,
       ),
-      tooltip: 'Mirror / Kaynak Seç',
+      tooltip: ref.read(appTextProvider).t('quality_other_sources'),
       onPressed: () {
         _armControlsAutoHide();
         _showMirrorSelectorSheet();
@@ -4467,7 +4766,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
 
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF181822),
+      backgroundColor: AppColors.ink2,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
@@ -4686,7 +4985,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
                           onPressed: () async {
                             Navigator.pop(sheetContext);
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('Altyazı aranıyor...')),
+                              SnackBar(content: Text(ref.read(appTextProvider).t('sub_searching'))),
                             );
                             await _attachOnlineSubtitleToEmbed(
                               _currentStreamUrl ?? '',
@@ -4697,7 +4996,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
                             }
                           },
                           icon: const Icon(Icons.search_rounded),
-                          label: const Text('Türkçe Altyazı Ara ve Bağla'),
+                          label: Text(ref.read(appTextProvider).t('sub_search_again')),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Theme.of(context).colorScheme.primary,
                             foregroundColor: Colors.white,
@@ -4713,207 +5012,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen>
       );
       return;
     }
-
-    // media_kit subtitle tracks
-    if (_player != null) {
-      final tracks = _player!.state.tracks.subtitle;
-      if (tracks.isEmpty && _activeOnlineSubtitle == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(text.t('subtitle_track_not_found'))),
-        );
-        return;
-      }
-      showModalBottomSheet<void>(
-        context: context,
-        backgroundColor: Colors.grey.shade900,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-        ),
-        builder: (sheetContext) {
-          return StatefulBuilder(
-            builder: (ctx, setModalState) {
-              return SafeArea(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(
-                        text.t('subtitle_selection'),
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    _buildSubtitleSyncControl(setModalState),
-                    const Divider(color: Colors.white12),
-                    ListTile(
-                      leading: Icon(
-                        _selectedSubtitleTrackIndex < 0
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_off,
-                        color: Colors.white,
-                      ),
-                      title: Text(
-                        text.t('off'),
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                      onTap: () {
-                        _player!.setSubtitleTrack(SubtitleTrack.no());
-                        setState(() {
-                          _selectedSubtitleTrackIndex = -1;
-                          _nativeSubtitlesEnabled = false;
-                          _directCaptionText = '';
-                        });
-                        Navigator.pop(sheetContext);
-                      },
-                    ),
-                    if (_activeOnlineSubtitle != null)
-                      ListTile(
-                        leading: Icon(
-                          _selectedSubtitleTrackIndex == -2
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_off,
-                          color: Colors.white,
-                        ),
-                        title: Text(
-                          _activeOnlineSubtitle!.label.isEmpty
-                              ? 'Wyzie Subs'
-                              : _activeOnlineSubtitle!.label,
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                        onTap: () {
-                          _player!.setSubtitleTrack(SubtitleTrack.no());
-                          setState(() {
-                            _selectedSubtitleTrackIndex = -2;
-                            _nativeSubtitlesEnabled = true;
-                          });
-                          Navigator.pop(sheetContext);
-                        },
-                      ),
-                    ...List.generate(tracks.length, (index) {
-                      final track = tracks[index];
-                      final label =
-                          track.title ?? track.language ?? 'Track ${index + 1}';
-                      return ListTile(
-                        leading: Icon(
-                          _selectedSubtitleTrackIndex == index
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_off,
-                          color: Colors.white,
-                        ),
-                        title: Text(
-                          label,
-                          style: const TextStyle(color: Colors.white),
-                        ),
-                        onTap: () {
-                          _player!.setSubtitleTrack(track);
-                          setState(() {
-                            _selectedSubtitleTrackIndex = index;
-                            _nativeSubtitlesEnabled = false;
-                            _directCaptionText = '';
-                          });
-                          Navigator.pop(sheetContext);
-                        },
-                      );
-                    }),
-                  ],
-                ),
-              );
-            },
-          );
-        },
-      );
-      return;
-    }
-
-    if (_nativeController != null) {
-      final subtitle = _activeOnlineSubtitle;
-      if (subtitle == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(text.t('online_subtitle_not_found'))),
-        );
-        return;
-      }
-
-      showModalBottomSheet<void>(
-        context: context,
-        backgroundColor: Colors.grey.shade900,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-        ),
-        builder: (sheetContext) {
-          return StatefulBuilder(
-            builder: (ctx, setModalState) {
-              return SafeArea(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text(
-                        text.t('subtitle_selection'),
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    _buildSubtitleSyncControl(setModalState),
-                    const Divider(color: Colors.white12),
-                    ListTile(
-                      leading: Icon(
-                        !_nativeSubtitlesEnabled
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_off,
-                        color: Colors.white,
-                      ),
-                      title: Text(
-                        text.t('off'),
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                      onTap: () {
-                        setState(() {
-                          _nativeSubtitlesEnabled = false;
-                          _directCaptionText = '';
-                        });
-                        Navigator.pop(sheetContext);
-                      },
-                    ),
-                    ListTile(
-                      leading: Icon(
-                        _nativeSubtitlesEnabled
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_off,
-                        color: Colors.white,
-                      ),
-                      title: Text(
-                        subtitle.label.isEmpty ? 'Wyzie Subs' : subtitle.label,
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                      onTap: () {
-                        setState(() {
-                          _nativeSubtitlesEnabled = true;
-                        });
-                        Navigator.pop(sheetContext);
-                      },
-                    ),
-                  ],
-                ),
-              );
-            },
-          );
-        },
-      );
-      return;
-    }
-
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(text.t('subtitle_track_not_found'))));
   }
 
   Widget _buildEmbedView() {

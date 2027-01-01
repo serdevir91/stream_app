@@ -7,6 +7,7 @@ import '../../domain/models/anime_item.dart';
 import '../providers/anime_providers.dart';
 import 'anime_details_screen.dart';
 import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/theme/app_theme.dart';
 
 class AnimeBrowseScreen extends ConsumerStatefulWidget {
   final String title;
@@ -148,9 +149,7 @@ class _AnimeBrowseScreenState extends ConsumerState<AnimeBrowseScreen> {
     final text = ref.watch(appTextProvider);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F0F13),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0F0F13),
         elevation: 0,
         title: Text(
           widget.title,
@@ -158,7 +157,7 @@ class _AnimeBrowseScreenState extends ConsumerState<AnimeBrowseScreen> {
         ),
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: Colors.deepPurpleAccent))
+          ? const Center(child: CircularProgressIndicator(color: AppColors.ember))
           : _error != null && _items.isEmpty
               ? Center(
                   child: Column(
@@ -177,8 +176,8 @@ class _AnimeBrowseScreenState extends ConsumerState<AnimeBrowseScreen> {
                 )
               : RefreshIndicator(
                   onRefresh: _loadInitial,
-                  color: Colors.deepPurpleAccent,
-                  backgroundColor: const Color(0xFF1E1E28),
+                  color: AppColors.ember,
+                  backgroundColor: AppColors.ink2,
                   child: GridView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.all(16),
@@ -194,7 +193,7 @@ class _AnimeBrowseScreenState extends ConsumerState<AnimeBrowseScreen> {
                         return const Center(
                           child: Padding(
                             padding: EdgeInsets.all(12),
-                            child: CircularProgressIndicator(color: Colors.deepPurpleAccent, strokeWidth: 2),
+                            child: CircularProgressIndicator(color: AppColors.ember, strokeWidth: 2),
                           ),
                         );
                       }
@@ -223,10 +222,10 @@ class _AnimeBrowseScreenState extends ConsumerState<AnimeBrowseScreen> {
                                         item.posterUrl!,
                                         fit: BoxFit.cover,
                                         errorBuilder: (_, _, _) =>
-                                            const ColoredBox(color: Color(0xFF1E1E28)),
+                                            const ColoredBox(color: AppColors.ink2),
                                       )
                                     else
-                                      const ColoredBox(color: Color(0xFF1E1E28)),
+                                      const ColoredBox(color: AppColors.ink2),
 
                                     // Score badge
                                     if (item.score != null && item.score! > 0)

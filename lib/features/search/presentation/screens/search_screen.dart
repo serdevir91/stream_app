@@ -206,7 +206,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
   Widget _grid(List<MediaItem> items) {
     return SliverPadding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      padding: EdgeInsets.fromLTRB(16, 4, 16, 24 + MediaQuery.paddingOf(context).bottom),
       sliver: SliverGrid.builder(
         gridDelegate: posterGridDelegate(context),
         itemCount: items.length,

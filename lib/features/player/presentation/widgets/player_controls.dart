@@ -1,10 +1,15 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/i18n/app_text.dart';
+import '../../../../core/player/player_device.dart';
+import '../subtitles/subtitle_panel.dart';
 import 'playback_bridge.dart';
+import 'player_panel.dart';
 
 String formatPlaybackTime(Duration d) {
   final neg = d.isNegative;
@@ -18,12 +23,15 @@ String formatPlaybackTime(Duration d) {
 
 const playbackSpeeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
-/// Video fit modes cycled by the aspect button.
-const videoFits = [BoxFit.contain, BoxFit.cover, BoxFit.fill];
+enum _Panel { more, speed, quality, subtitles }
 
-/// Overlay for direct (non-embed) playback: gestures, top bar, center
-/// buttons, seek bar and bottom actions. It listens to [bridge] itself, so
-/// position ticks rebuild only the seek bar, never the video surface.
+enum _Drag { undecided, seek, volume, brightness, pinch, ignored }
+
+/// The player's own controls, the same feel as Ferrow's: a tap shows them,
+/// double tap on a side skips 10 s, sideways drag seeks, up and down sets
+/// volume (right) and brightness (left), pinch fills the screen, a long
+/// press plays at double speed. They listen to [bridge] themselves, so
+/// position ticks never rebuild the video surface.
 class PlayerControls extends StatefulWidget {
   const PlayerControls({
     super.key,
@@ -31,18 +39,21 @@ class PlayerControls extends StatefulWidget {
     required this.text,
     required this.title,
     required this.visible,
-    required this.onToggleVisible,
+    required this.onShow,
+    required this.onHide,
     required this.onInteraction,
     required this.onBack,
     required this.fit,
     required this.onFitChanged,
+    required this.subtitles,
     this.subtitle,
     this.sourceLabel,
     this.onSources,
-    this.onSubtitles,
     this.onExternal,
     this.onRotate,
+    this.onPip,
     this.onNext,
+    this.onPanelChanged,
   });
 
   final PlaybackBridge bridge;
@@ -51,332 +62,427 @@ class PlayerControls extends StatefulWidget {
   final String? subtitle;
   final String? sourceLabel;
   final bool visible;
-  final VoidCallback onToggleVisible;
+  final VoidCallback onShow;
+  final VoidCallback onHide;
 
   /// Called on any control use so the screen can re-arm its auto-hide.
   final VoidCallback onInteraction;
   final VoidCallback onBack;
   final BoxFit fit;
   final ValueChanged<BoxFit> onFitChanged;
+  final SubtitleControls subtitles;
   final VoidCallback? onSources;
-  final VoidCallback? onSubtitles;
   final VoidCallback? onExternal;
   final VoidCallback? onRotate;
+  final VoidCallback? onPip;
   final VoidCallback? onNext;
+
+  /// True while a panel is open: the controls must not hide then.
+  final ValueChanged<bool>? onPanelChanged;
 
   @override
   State<PlayerControls> createState() => _PlayerControlsState();
 }
 
 class _PlayerControlsState extends State<PlayerControls> {
+  final FocusNode _focus = FocusNode();
+
   bool _locked = false;
-  bool _showLockHint = false;
+  bool _lockHint = false;
   Timer? _lockHintTimer;
 
-  // Double-tap seek feedback: side (-1 left, 1 right) and accumulated secs.
-  int _seekSide = 0;
-  int _seekAccum = 0;
-  Timer? _seekFeedbackTimer;
+  _Panel? _panel;
+  List<QualityOption> _qualities = const [];
+  List<AudioOption> _audio = const [];
 
-  // Long-press 2x boost.
+  // Taps.
+  DateTime _lastTap = DateTime(0);
+  double _lastTapX = 0;
+  Timer? _hideTimer;
+  int _skipSide = 0;
+  int _skipCount = 0;
+  Timer? _skipTimer;
+
+  // Drags.
+  _Drag _drag = _Drag.undecided;
+  Offset _from = Offset.zero;
+  double _level = 0;
+  Duration _seekFrom = Duration.zero;
+  final ValueNotifier<Duration?> _seekTo = ValueNotifier(null);
+  final ValueNotifier<({bool volume, double level})?> _levelShown = ValueNotifier(null);
+  Timer? _levelTimer;
+
   double? _rateBeforeBoost;
+
+  AppText get t => widget.text;
+  PlaybackSnapshot get _now => widget.bridge.state.value;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTracks();
+  }
+
+  @override
+  void didUpdateWidget(PlayerControls old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.bridge, widget.bridge)) _loadTracks();
+  }
 
   @override
   void dispose() {
     _lockHintTimer?.cancel();
-    _seekFeedbackTimer?.cancel();
+    _hideTimer?.cancel();
+    _skipTimer?.cancel();
+    _levelTimer?.cancel();
+    _seekTo.dispose();
+    _levelShown.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
-  AppText get t => widget.text;
+  Future<void> _loadTracks() async {
+    final bridge = widget.bridge;
+    final q = await bridge.qualities();
+    final a = await bridge.audioTracks();
+    if (!mounted || !identical(bridge, widget.bridge)) return;
+    setState(() {
+      _qualities = q;
+      _audio = a;
+    });
+  }
 
-  void _onTap() {
+  void _open(_Panel? panel) {
+    if (panel == _Panel.more || panel == _Panel.quality) unawaited(_loadTracks());
+    setState(() => _panel = panel);
+    widget.onPanelChanged?.call(panel != null);
+    widget.onInteraction();
+  }
+
+  // ------------------------------------------------------------------ taps
+
+  void _tap(double x, double width) {
+    _focus.requestFocus();
+    if (_panel != null) {
+      _open(null);
+      return;
+    }
     if (_locked) {
-      setState(() => _showLockHint = !_showLockHint);
-      _lockHintTimer?.cancel();
-      if (_showLockHint) {
-        _lockHintTimer = Timer(const Duration(seconds: 3), () {
-          if (mounted) setState(() => _showLockHint = false);
-        });
+      _showLockHint();
+      return;
+    }
+    final side = x < width * 0.38 ? -1 : (x > width * 0.62 ? 1 : 0);
+    if (side != 0 && side == _skipSide) {
+      _skip(side);
+      return;
+    }
+    final now = DateTime.now();
+    if (now.difference(_lastTap).inMilliseconds < 280 && (x - _lastTapX).abs() < 90) {
+      _hideTimer?.cancel();
+      _lastTap = DateTime(0);
+      if (side == 0) {
+        widget.bridge.togglePlay();
+        widget.onShow();
+      } else {
+        _skip(side);
       }
       return;
     }
-    widget.onToggleVisible();
-  }
-
-  void _onDoubleTapDown(TapDownDetails d, double width) {
-    if (_locked) return;
-    final side = d.localPosition.dx < width / 2 ? -1 : 1;
-    if (d.localPosition.dx > width * 0.38 && d.localPosition.dx < width * 0.62) {
-      // Middle third: play / pause.
-      widget.bridge.togglePlay();
+    _lastTap = now;
+    _lastTapX = x;
+    // Shown at once; only hiding waits for a possible second tap.
+    if (!widget.visible) {
+      widget.onShow();
       return;
     }
-    HapticFeedback.selectionClick();
-    setState(() {
-      _seekAccum = side == _seekSide ? _seekAccum + 10 : 10;
-      _seekSide = side;
-    });
-    widget.bridge.seekBy(Duration(seconds: 10 * side));
-    _seekFeedbackTimer?.cancel();
-    _seekFeedbackTimer = Timer(const Duration(milliseconds: 700), () {
-      if (mounted) setState(() => _seekSide = 0);
+    _hideTimer?.cancel();
+    _hideTimer = Timer(const Duration(milliseconds: 280), () {
+      if (mounted) widget.onHide();
     });
   }
 
-  void _onLongPressStart() {
-    if (_locked) return;
-    final s = widget.bridge.state.value;
-    if (!s.playing) return;
+  void _skip(int side) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _skipCount = side == _skipSide ? _skipCount + 1 : 1;
+      _skipSide = side;
+    });
+    widget.bridge.seekBy(Duration(seconds: 10 * side));
+    _skipTimer?.cancel();
+    _skipTimer = Timer(const Duration(milliseconds: 650), () {
+      if (mounted) setState(() => _skipSide = 0);
+    });
+  }
+
+  // ------------------------------------------------------------ long press
+
+  void _boostOn() {
+    if (_locked || _panel != null || !_now.playing) return;
     HapticFeedback.mediumImpact();
-    _rateBeforeBoost = s.rate;
-    widget.bridge.setRate(2.0);
+    _rateBeforeBoost = _now.rate;
+    widget.bridge.setRate(2);
     setState(() {});
   }
 
-  void _onLongPressEnd() {
+  void _boostOff() {
     final r = _rateBeforeBoost;
     if (r == null) return;
     _rateBeforeBoost = null;
     widget.bridge.setRate(r);
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
-  void _toggleLock() {
-    HapticFeedback.selectionClick();
-    setState(() {
-      _locked = !_locked;
-      _showLockHint = _locked;
-    });
-    _lockHintTimer?.cancel();
-    if (_locked) {
-      _lockHintTimer = Timer(const Duration(seconds: 2), () {
-        if (mounted) setState(() => _showLockHint = false);
-      });
+  // ----------------------------------------------------------------- drags
+
+  void _dragStart(ScaleStartDetails d, Size size) {
+    _from = d.localFocalPoint;
+    const edge = 28.0;
+    final atEdge = _from.dx < edge ||
+        _from.dx > size.width - edge ||
+        _from.dy < edge ||
+        _from.dy > size.height - edge;
+    _drag = _locked || _panel != null || atEdge ? _Drag.ignored : _Drag.undecided;
+  }
+
+  Future<void> _dragUpdate(ScaleUpdateDetails d, Size size) async {
+    if (_drag == _Drag.ignored) return;
+    if (d.pointerCount > 1) {
+      if (_drag == _Drag.undecided) _drag = _Drag.pinch;
+      if (_drag != _Drag.pinch) return;
+      if (d.scale > 1.15 && widget.fit != BoxFit.cover) widget.onFitChanged(BoxFit.cover);
+      if (d.scale < 0.87 && widget.fit != BoxFit.contain) widget.onFitChanged(BoxFit.contain);
+      return;
     }
-    widget.onInteraction();
+    final move = d.localFocalPoint - _from;
+    if (_drag == _Drag.undecided) {
+      if (move.distance < 16) return;
+      if (move.dx.abs() > move.dy.abs()) {
+        if (_now.duration <= Duration.zero) {
+          _drag = _Drag.ignored;
+          return;
+        }
+        _drag = _Drag.seek;
+        _seekFrom = _now.position;
+        _from = d.localFocalPoint;
+      } else {
+        if (!PlayerDevice.supported) {
+          _drag = _Drag.ignored;
+          return;
+        }
+        final right = _from.dx > size.width / 2;
+        _drag = _Drag.ignored; // until the level is known
+        final level = right ? await PlayerDevice.volume() : await PlayerDevice.brightness();
+        if (level == null || !mounted) return;
+        _level = level;
+        _from = d.localFocalPoint;
+        _drag = right ? _Drag.volume : _Drag.brightness;
+      }
+      return;
+    }
+    switch (_drag) {
+      case _Drag.seek:
+        final span = math.min(_now.duration.inMilliseconds, 180000);
+        final ms = _seekFrom.inMilliseconds + move.dx / size.width * span;
+        _seekTo.value = Duration(
+          milliseconds: ms.round().clamp(0, _now.duration.inMilliseconds),
+        );
+      case _Drag.volume || _Drag.brightness:
+        final volume = _drag == _Drag.volume;
+        final level = (_level - move.dy / (size.height * 0.6)).clamp(0.0, 1.0);
+        _levelTimer?.cancel();
+        _levelShown.value = (volume: volume, level: level);
+        if (volume) {
+          unawaited(PlayerDevice.setVolume(level));
+        } else {
+          unawaited(PlayerDevice.setBrightness(level));
+        }
+      default:
+        break;
+    }
   }
 
-  Future<void> _showSpeedSheet() async {
-    widget.onInteraction();
-    final current = widget.bridge.state.value.rate;
-    final picked = await showModalBottomSheet<double>(
-      context: context,
-      backgroundColor: const Color(0xFF16161B),
-      builder: (c) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _SheetTitle(t.t('playback_speed')),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final s in playbackSpeeds)
-                    ChoiceChip(
-                      label: Text(s == 1.0 ? t.t('normal') : '${s}x'),
-                      selected: (current - s).abs() < 0.01,
-                      onSelected: (_) => Navigator.pop(c, s),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (picked != null) await widget.bridge.setRate(picked);
+  void _dragEnd() {
+    final to = _seekTo.value;
+    if (_drag == _Drag.seek && to != null) {
+      widget.bridge.seek(to);
+      widget.onInteraction();
+    }
+    _seekTo.value = null;
+    _levelTimer?.cancel();
+    _levelTimer = Timer(const Duration(milliseconds: 500), () => _levelShown.value = null);
+    _drag = _Drag.undecided;
   }
 
-  Future<void> _showQualitySheet() async {
-    widget.onInteraction();
-    final options = await widget.bridge.qualities();
-    if (!mounted) return;
-    final anySelected = options.any((o) => o.selected);
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF16161B),
-      builder: (c) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: _SheetTitle(t.t('quality')),
-            ),
-            if (options.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-                child: Text(
-                  t.t('quality_single'),
-                  style: const TextStyle(color: Colors.white70, height: 1.35),
-                ),
-              )
-            else
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    _QualityTile(
-                      label: t.t('quality_auto'),
-                      detail: t.t('quality_auto_desc'),
-                      selected: !anySelected,
-                      onTap: () {
-                        Navigator.pop(c);
-                        widget.bridge.selectQuality(null);
-                      },
-                    ),
-                    for (final o in options)
-                      _QualityTile(
-                        label: o.label,
-                        selected: o.selected,
-                        onTap: () {
-                          Navigator.pop(c);
-                          widget.bridge.selectQuality(o);
-                        },
-                      ),
-                  ],
-                ),
-              ),
-            if (widget.onSources != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    Navigator.pop(c);
-                    widget.onSources!();
-                  },
-                  icon: const Icon(Icons.dns_rounded, size: 18),
-                  label: Text(t.t('quality_other_sources')),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white24),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
+  // ------------------------------------------------------------------ lock
+
+  void _setLock(bool on) {
+    HapticFeedback.selectionClick();
+    setState(() => _locked = on);
+    if (on) {
+      _showLockHint();
+    } else {
+      _lockHintTimer?.cancel();
+      setState(() => _lockHint = false);
+      widget.onShow();
+    }
   }
 
-  void _cycleFit() {
-    widget.onInteraction();
-    final i = videoFits.indexOf(widget.fit);
-    widget.onFitChanged(videoFits[(i + 1) % videoFits.length]);
+  void _showLockHint() {
+    setState(() => _lockHint = true);
+    _lockHintTimer?.cancel();
+    _lockHintTimer = Timer(const Duration(milliseconds: 2500), () {
+      if (mounted) setState(() => _lockHint = false);
+    });
   }
 
-  String _fitLabel(BoxFit fit) => switch (fit) {
-        BoxFit.cover => t.t('fit_cover'),
-        BoxFit.fill => t.t('fit_fill'),
-        _ => t.t('fit_contain'),
-      };
+  // -------------------------------------------------------------- keyboard
+
+  KeyEventResult _key(FocusNode node, KeyEvent e) {
+    if (e is KeyUpEvent || _locked) return KeyEventResult.ignored;
+    final key = e.logicalKey;
+    if (key == LogicalKeyboardKey.space ||
+        key == LogicalKeyboardKey.keyK ||
+        key == LogicalKeyboardKey.mediaPlayPause) {
+      widget.bridge.togglePlay();
+      widget.onShow();
+    } else if (key == LogicalKeyboardKey.arrowLeft) {
+      _skip(-1);
+    } else if (key == LogicalKeyboardKey.arrowRight) {
+      _skip(1);
+    } else if (key == LogicalKeyboardKey.keyC) {
+      widget.onShow();
+      _open(_panel == _Panel.subtitles ? null : _Panel.subtitles);
+    } else if (key == LogicalKeyboardKey.escape && _panel != null) {
+      _open(null);
+    } else {
+      return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  // ----------------------------------------------------------------- build
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final compact = width < 520;
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            // Gesture layer under the controls.
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _onTap,
-              onDoubleTapDown: (d) => _onDoubleTapDown(d, width),
-              onDoubleTap: () {},
-              onLongPressStart: (_) => _onLongPressStart(),
-              onLongPressEnd: (_) => _onLongPressEnd(),
-              onLongPressCancel: _onLongPressEnd,
-            ),
-            if (_seekSide != 0) _SeekFeedback(side: _seekSide, seconds: _seekAccum),
-            if (_rateBeforeBoost != null)
-              const Positioned(
-                top: 24,
-                left: 0,
-                right: 0,
-                child: Center(child: _Pill(icon: Icons.fast_forward_rounded, label: '2x')),
-              ),
-            if (_locked)
-              AnimatedOpacity(
-                opacity: _showLockHint ? 1 : 0,
-                duration: const Duration(milliseconds: 180),
-                child: IgnorePointer(
-                  ignoring: !_showLockHint,
-                  child: SafeArea(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 16),
-                        child: _RoundButton(
-                          icon: Icons.lock_rounded,
-                          tooltip: t.t('unlock'),
-                          onTap: _toggleLock,
-                          size: 52,
-                        ),
-                      ),
-                    ),
+    return ValueListenableBuilder<bool>(
+      valueListenable: PlayerDevice.inPip,
+      builder: (context, pip, child) => pip ? const SizedBox.shrink() : child!,
+      child: Focus(
+        focusNode: _focus,
+        autofocus: true,
+        onKeyEvent: _key,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final size = box.biggest;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (d) => _tap(d.localPosition.dx, size.width),
+                  onLongPressStart: (_) => _boostOn(),
+                  onLongPressEnd: (_) => _boostOff(),
+                  onLongPressCancel: _boostOff,
+                  onScaleStart: (d) => _dragStart(d, size),
+                  onScaleUpdate: (d) => _dragUpdate(d, size),
+                  onScaleEnd: (_) => _dragEnd(),
+                  supportedDevices: const {
+                    PointerDeviceKind.touch,
+                    PointerDeviceKind.mouse,
+                    PointerDeviceKind.stylus,
+                  },
+                ),
+                if (_skipSide != 0) _SkipWave(side: _skipSide, label: t.t('seconds_short').replaceAll('{param}', '${_skipCount * 10}')),
+                IgnorePointer(
+                  ignoring: !widget.visible || _locked,
+                  child: AnimatedOpacity(
+                    opacity: widget.visible && !_locked ? 1 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: _controls(size),
                   ),
                 ),
-              )
-            else
-              IgnorePointer(
-                ignoring: !widget.visible,
-                child: AnimatedOpacity(
-                  opacity: widget.visible ? 1 : 0,
-                  duration: const Duration(milliseconds: 180),
-                  child: _buildControls(compact),
+                _Spinner(bridge: widget.bridge),
+                if (_rateBeforeBoost != null)
+                  const _Bubble(child: Text('2×')),
+                ValueListenableBuilder<Duration?>(
+                  valueListenable: _seekTo,
+                  builder: (context, to, _) {
+                    if (to == null) return const SizedBox.shrink();
+                    final diff = to - _seekFrom;
+                    return _Bubble(
+                      detail: '${diff.isNegative ? '−' : '+'}${formatPlaybackTime(diff.abs())}',
+                      child: Text('${formatPlaybackTime(to)} / ${formatPlaybackTime(_now.duration)}'),
+                    );
+                  },
                 ),
-              ),
-          ],
-        );
-      },
+                ValueListenableBuilder(
+                  valueListenable: _levelShown,
+                  builder: (context, l, _) => l == null
+                      ? const SizedBox.shrink()
+                      : _LevelBar(volume: l.volume, level: l.level),
+                ),
+                if (_locked && _lockHint) _unlock(),
+                if (_panel != null && !_locked) _panelView(_panel!),
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 
-  Widget _buildControls(bool compact) {
-    final bridge = widget.bridge;
+  Widget _unlock() => SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 18),
+            child: FilledButton.icon(
+              onPressed: () => _setLock(false),
+              icon: const Icon(Icons.lock_rounded, size: 20),
+              label: Text(t.t('tap_to_unlock')),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xD9141416),
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _controls(Size size) {
+    final compact = size.width < 560;
+    void use(VoidCallback f) {
+      widget.onInteraction();
+      f();
+    }
+
+    final height = _qualities.where((q) => q.selected).firstOrNull?.height;
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Scrims keep white text readable on bright frames.
         const IgnorePointer(
           child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                stops: [0, 0.22, 0.62, 1],
-                colors: [Color(0xB3000000), Color(0x00000000), Color(0x00000000), Color(0xCC000000)],
+                stops: [0, 0.3, 0.6, 1],
+                colors: [Color(0x99000000), Color(0x26000000), Color(0x26000000), Color(0xB3000000)],
               ),
             ),
           ),
         ),
-        // Top bar.
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
-              child: Row(
+        SafeArea(
+          minimum: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          child: Column(
+            children: [
+              Row(
                 children: [
-                  IconButton(
-                    onPressed: widget.onBack,
-                    icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-                  ),
+                  _Icon(Icons.close_rounded, t.t('close'), widget.onBack),
+                  const SizedBox(width: 4),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
                           widget.title,
@@ -386,6 +492,7 @@ class _PlayerControlsState extends State<PlayerControls> {
                             color: Colors.white,
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
+                            shadows: [Shadow(blurRadius: 4, color: Colors.black54)],
                           ),
                         ),
                         if (widget.subtitle != null)
@@ -393,165 +500,242 @@ class _PlayerControlsState extends State<PlayerControls> {
                             widget.subtitle!,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white70, fontSize: 12),
+                            style: const TextStyle(color: Colors.white70, fontSize: 12.5),
                           ),
                       ],
                     ),
                   ),
-                  if (widget.onSources != null && widget.sourceLabel != null && !compact)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 4),
-                      child: ActionChip(
-                        avatar: const Icon(Icons.dns_rounded, size: 16, color: Colors.white70),
-                        label: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 160),
-                          child: Text(widget.sourceLabel!, overflow: TextOverflow.ellipsis),
+                  ListenableBuilder(
+                    listenable: widget.subtitles.session,
+                    builder: (context, _) => _Icon(
+                      widget.subtitles.isOn
+                          ? Icons.closed_caption_rounded
+                          : Icons.closed_caption_off_rounded,
+                      t.t('subtitles'),
+                      () => _open(_panel == _Panel.subtitles ? null : _Panel.subtitles),
+                    ),
+                  ),
+                  if (_qualities.isNotEmpty || widget.onSources != null)
+                    Tooltip(
+                      message: t.t('quality'),
+                      child: TextButton(
+                        onPressed: () => _open(_panel == _Panel.quality ? null : _Panel.quality),
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
                         ),
-                        labelStyle: const TextStyle(color: Colors.white, fontSize: 12),
-                        backgroundColor: Colors.white.withValues(alpha: 0.12),
-                        side: BorderSide.none,
-                        onPressed: () {
-                          widget.onInteraction();
-                          widget.onSources!();
-                        },
+                        child: height == null
+                            ? Icon(Icons.hd_rounded, size: 25, semanticLabel: t.t('quality'))
+                            : Text('${height}p', style: const TextStyle(fontWeight: FontWeight.w700)),
                       ),
                     ),
-                  if (widget.onSources != null && (widget.sourceLabel == null || compact))
-                    _TopIcon(Icons.dns_rounded, t.t('sources'), () {
-                      widget.onInteraction();
-                      widget.onSources!();
-                    }),
-                  if (widget.onSubtitles != null)
-                    _TopIcon(Icons.closed_caption_rounded, t.t('subtitles'), () {
-                      widget.onInteraction();
-                      widget.onSubtitles!();
-                    }),
-                  _TopIcon(Icons.hd_rounded, t.t('quality'), _showQualitySheet),
-                  if (widget.onExternal != null)
-                    _TopIcon(Icons.open_in_new_rounded, t.t('open_in_external_player'), () {
-                      widget.onInteraction();
-                      widget.onExternal!();
-                    }),
+                  if (widget.onPip != null && !compact)
+                    _Icon(Icons.picture_in_picture_alt_rounded, t.t('small_window'), widget.onPip!),
+                  _Icon(Icons.more_vert_rounded, t.t('more'),
+                      () => _open(_panel == _Panel.more ? null : _Panel.more)),
                 ],
               ),
-            ),
+              const Spacer(),
+              ValueListenableBuilder<PlaybackSnapshot>(
+                valueListenable: widget.bridge.state,
+                builder: (context, s, _) => Row(
+                  children: [
+                    const SizedBox(width: 8),
+                    Text.rich(
+                      TextSpan(
+                        text: formatPlaybackTime(s.position),
+                        children: [
+                          TextSpan(
+                            text: ' / ${s.duration > Duration.zero ? formatPlaybackTime(s.duration) : '--:--'}',
+                            style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w500),
+                          ),
+                        ],
+                      ),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    const Spacer(),
+                    if (widget.onNext != null)
+                      compact
+                          ? _Icon(Icons.skip_next_rounded, t.t('next_episode'), () => use(widget.onNext!))
+                          : TextButton.icon(
+                              onPressed: () => use(widget.onNext!),
+                              icon: const Icon(Icons.skip_next_rounded),
+                              label: Text(t.t('next_episode')),
+                              style: TextButton.styleFrom(
+                                foregroundColor: Colors.white,
+                                minimumSize: const Size(0, 48),
+                              ),
+                            ),
+                    _Icon(Icons.lock_outline_rounded, t.t('lock_controls'), () => _setLock(true)),
+                    _Icon(
+                      widget.fit == BoxFit.cover ? Icons.fit_screen_rounded : Icons.zoom_out_map_rounded,
+                      t.t(widget.fit == BoxFit.cover ? 'fit_contain' : 'fit_cover'),
+                      () => use(() => widget.onFitChanged(
+                          widget.fit == BoxFit.cover ? BoxFit.contain : BoxFit.cover)),
+                    ),
+                    if (widget.onRotate != null)
+                      _Icon(Icons.screen_rotation_rounded, t.t('rotate'), () => use(widget.onRotate!)),
+                  ],
+                ),
+              ),
+              _SeekBar(bridge: widget.bridge, onInteraction: widget.onInteraction),
+            ],
           ),
         ),
-        // Center buttons.
         Center(
           child: ValueListenableBuilder<PlaybackSnapshot>(
-            valueListenable: bridge.state,
-            builder: (context, s, _) => Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _RoundButton(
-                  icon: Icons.replay_10_rounded,
-                  onTap: () {
-                    widget.onInteraction();
-                    bridge.seekBy(const Duration(seconds: -10));
-                  },
-                ),
-                SizedBox(width: compact ? 28 : 48),
-                SizedBox(
-                  width: 72,
-                  height: 72,
-                  child: s.buffering && !s.playing
-                      ? const Padding(
-                          padding: EdgeInsets.all(14),
-                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
-                        )
-                      : _RoundButton(
-                          icon: s.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                          size: 72,
-                          onTap: () {
-                            widget.onInteraction();
-                            bridge.togglePlay();
-                          },
-                        ),
-                ),
-                SizedBox(width: compact ? 28 : 48),
-                _RoundButton(
-                  icon: Icons.forward_10_rounded,
-                  onTap: () {
-                    widget.onInteraction();
-                    bridge.seekBy(const Duration(seconds: 10));
-                  },
-                ),
-              ],
-            ),
-          ),
-        ),
-        // Bottom: seek bar and actions.
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _SeekBar(bridge: bridge, onInteraction: widget.onInteraction),
-                  Row(
-                    children: [
-                      _BottomAction(
-                        icon: Icons.lock_open_rounded,
-                        label: compact ? null : t.t('lock_controls'),
-                        onTap: _toggleLock,
-                      ),
-                      ValueListenableBuilder<PlaybackSnapshot>(
-                        valueListenable: bridge.state,
-                        builder: (context, s, _) => _BottomAction(
-                          icon: Icons.speed_rounded,
-                          label: s.rate == 1.0 ? (compact ? null : t.t('playback_speed')) : '${s.rate}x',
-                          onTap: _showSpeedSheet,
+            valueListenable: widget.bridge.state,
+            builder: (context, s, _) => s.buffering && s.playing
+                ? const SizedBox.shrink()
+                : Semantics(
+                    button: true,
+                    label: t.t(s.playing ? 'pause' : 'play'),
+                    child: InkResponse(
+                      radius: 46,
+                      onTap: () => use(widget.bridge.togglePlay),
+                      child: SizedBox(
+                        width: 84,
+                        height: 84,
+                        child: Icon(
+                          s.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                          size: 68,
+                          color: Colors.white,
+                          shadows: const [Shadow(blurRadius: 10, color: Colors.black54)],
                         ),
                       ),
-                      _BottomAction(
-                        icon: Icons.aspect_ratio_rounded,
-                        label: compact ? null : _fitLabel(widget.fit),
-                        onTap: _cycleFit,
-                      ),
-                      if (widget.onRotate != null)
-                        _BottomAction(
-                          icon: Icons.screen_rotation_rounded,
-                          onTap: () {
-                            widget.onInteraction();
-                            widget.onRotate!();
-                          },
-                        ),
-                      const Spacer(),
-                      if (widget.onNext != null)
-                        FilledButton.icon(
-                          onPressed: () {
-                            widget.onInteraction();
-                            widget.onNext!();
-                          },
-                          icon: const Icon(Icons.skip_next_rounded),
-                          label: Text(t.t('next_episode')),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            foregroundColor: Colors.black,
-                            minimumSize: const Size(0, 38),
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                          ),
-                        ),
-                    ],
+                    ),
                   ),
-                ],
-              ),
-            ),
           ),
         ),
       ],
     );
   }
+
+  // ---------------------------------------------------------------- panels
+
+  Widget _panelView(_Panel panel) => switch (panel) {
+        _Panel.subtitles => SubtitlePanel(controls: widget.subtitles, text: t),
+        _Panel.speed => PlayerPanel(
+            title: t.t('playback_speed'),
+            onBack: () => _open(_Panel.more),
+            children: [
+              for (final s in playbackSpeeds)
+                PanelRow(
+                  label: s == 1 ? t.t('normal') : '$s×',
+                  selected: (_now.rate - s).abs() < 0.01,
+                  onTap: () {
+                    widget.bridge.setRate(s);
+                    _open(null);
+                  },
+                ),
+            ],
+          ),
+        _Panel.quality => _qualityPanel(),
+        _Panel.more => _morePanel(),
+      };
+
+  Widget _qualityPanel() {
+    final locked = _qualities.any((o) => o.selected);
+    return PlayerPanel(
+      title: t.t('quality'),
+      children: [
+        if (_qualities.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
+            child: Text(t.t('quality_single'), style: const TextStyle(color: Colors.white70, height: 1.4)),
+          )
+        else ...[
+          PanelRow(
+            label: t.t('quality_auto'),
+            detail: t.t('quality_auto_desc'),
+            selected: !locked,
+            onTap: () => _pickQuality(null),
+          ),
+          for (final o in _qualities)
+            PanelRow(label: o.label, selected: o.selected, onTap: () => _pickQuality(o)),
+        ],
+        if (widget.onSources != null) ...[
+          const Divider(color: Colors.white12, height: 14),
+          PanelRow(
+            icon: Icons.dns_rounded,
+            label: t.t('quality_other_sources'),
+            detail: widget.sourceLabel,
+            onTap: () {
+              _open(null);
+              widget.onSources!();
+            },
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _pickQuality(QualityOption? o) async {
+    _open(null);
+    await widget.bridge.selectQuality(o);
+    await _loadTracks();
+  }
+
+  Widget _morePanel() {
+    void then(VoidCallback f) {
+      _open(null);
+      f();
+    }
+
+    return PlayerPanel(
+      title: t.t('more'),
+      children: [
+        PanelRow(
+          icon: Icons.speed_rounded,
+          label: t.t('playback_speed'),
+          value: _now.rate == 1 ? t.t('normal') : '${_now.rate}×',
+          onTap: () => _open(_Panel.speed),
+        ),
+        if (widget.onPip != null)
+          PanelRow(
+            icon: Icons.picture_in_picture_alt_rounded,
+            label: t.t('small_window'),
+            onTap: () => then(widget.onPip!),
+          ),
+        if (widget.onSources != null)
+          PanelRow(
+            icon: Icons.dns_rounded,
+            label: t.t('source'),
+            value: widget.sourceLabel,
+            onTap: () => then(widget.onSources!),
+          ),
+        if (widget.onExternal != null)
+          PanelRow(
+            icon: Icons.open_in_new_rounded,
+            label: t.t('open_in_external_player'),
+            onTap: () => then(widget.onExternal!),
+          ),
+        if (_audio.length > 1) ...[
+          PanelHeading(t.t('audio')),
+          for (final a in _audio)
+            PanelRow(
+              label: a.label,
+              selected: a.selected,
+              onTap: () async {
+                _open(null);
+                await widget.bridge.selectAudio(a);
+                await _loadTracks();
+              },
+            ),
+        ],
+      ],
+    );
+  }
 }
 
-/// Seek bar with buffered range. While dragging it only moves the thumb and
-/// shows the target time; the seek happens once, on release.
+/// Thin rail with the buffered part. Dragging only moves the knob and shows
+/// the time; the seek happens once, on release.
 class _SeekBar extends StatefulWidget {
   const _SeekBar({required this.bridge, required this.onInteraction});
 
@@ -563,244 +747,315 @@ class _SeekBar extends StatefulWidget {
 }
 
 class _SeekBarState extends State<_SeekBar> {
-  double? _dragMs;
-  bool _showRemaining = false;
+  double? _at;
+  Timer? _release;
+
+  @override
+  void dispose() {
+    _release?.cancel();
+    super.dispose();
+  }
+
+  void _move(double x, double width) {
+    widget.onInteraction();
+    setState(() => _at = (x / width).clamp(0.0, 1.0));
+  }
+
+  void _drop() {
+    final at = _at;
+    if (at == null) return;
+    widget.onInteraction();
+    widget.bridge.seek(widget.bridge.state.value.duration * at);
+    // Hold the knob until the engine reports the new position.
+    _release?.cancel();
+    _release = Timer(const Duration(milliseconds: 400), () {
+      if (mounted) setState(() => _at = null);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
     return ValueListenableBuilder<PlaybackSnapshot>(
       valueListenable: widget.bridge.state,
       builder: (context, s, _) {
-        final durMs = s.duration.inMilliseconds.toDouble();
-        final max = durMs > 0 ? durMs : 1.0;
-        final posMs = (_dragMs ?? s.position.inMilliseconds.toDouble()).clamp(0.0, max);
-        final bufMs = s.buffered.inMilliseconds.toDouble().clamp(0.0, max);
-        final pos = Duration(milliseconds: posMs.round());
-        final right = _showRemaining ? s.duration - pos : s.duration;
-        final accent = Theme.of(context).colorScheme.primary;
-
-        return Row(
-          children: [
-            SizedBox(
-              width: 54,
-              child: Text(
-                formatPlaybackTime(pos),
-                style: const TextStyle(color: Colors.white, fontSize: 12.5, fontFeatures: [FontFeature.tabularFigures()]),
-              ),
-            ),
-            Expanded(
-              child: SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  trackHeight: 3.5,
-                  activeTrackColor: accent,
-                  inactiveTrackColor: Colors.white24,
-                  secondaryActiveTrackColor: Colors.white54,
-                  thumbColor: accent,
-                  overlayColor: accent.withValues(alpha: 0.2),
-                  thumbShape: RoundSliderThumbShape(enabledThumbRadius: _dragMs != null ? 9 : 7),
-                  showValueIndicator: ShowValueIndicator.never,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                ),
-                child: Slider(
-                  value: posMs,
-                  max: max,
-                  secondaryTrackValue: bufMs,
-                  onChangeStart: (v) {
-                    widget.onInteraction();
-                    setState(() => _dragMs = v);
-                  },
-                  onChanged: durMs <= 0 ? null : (v) => setState(() => _dragMs = v),
-                  onChangeEnd: (v) {
-                    widget.onInteraction();
-                    widget.bridge.seek(Duration(milliseconds: v.round()));
-                    // Keep the thumb where it was dropped until the engine
-                    // reports the new position.
-                    Future.delayed(const Duration(milliseconds: 400), () {
-                      if (mounted) setState(() => _dragMs = null);
-                    });
-                  },
-                ),
-              ),
-            ),
-            GestureDetector(
-              onTap: () => setState(() => _showRemaining = !_showRemaining),
-              child: SizedBox(
-                width: 64,
-                child: Text(
-                  durMs > 0 ? formatPlaybackTime(_showRemaining ? -right : right) : '--:--',
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(color: Colors.white, fontSize: 12.5, fontFeatures: [FontFeature.tabularFigures()]),
+        final total = s.duration.inMilliseconds;
+        double part(Duration d) => total <= 0 ? 0 : (d.inMilliseconds / total).clamp(0.0, 1.0);
+        final at = _at ?? part(s.position);
+        return Semantics(
+          slider: true,
+          value: formatPlaybackTime(s.position),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: LayoutBuilder(
+              builder: (context, box) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: total <= 0 ? null : (d) => _move(d.localPosition.dx, box.maxWidth),
+                onTapUp: (_) => _drop(),
+                onHorizontalDragStart: total <= 0 ? null : (d) => _move(d.localPosition.dx, box.maxWidth),
+                onHorizontalDragUpdate: total <= 0 ? null : (d) => _move(d.localPosition.dx, box.maxWidth),
+                onHorizontalDragEnd: (_) => _drop(),
+                child: SizedBox(
+                  height: 34,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      CustomPaint(
+                        size: Size(box.maxWidth, 34),
+                        painter: _RailPainter(
+                          played: at,
+                          buffered: part(s.buffered),
+                          accent: accent,
+                          dragging: _at != null,
+                        ),
+                      ),
+                      if (_at != null)
+                        Positioned(
+                          bottom: 30,
+                          left: (at * box.maxWidth - 40).clamp(0.0, math.max(0.0, box.maxWidth - 80)),
+                          width: 80,
+                          child: Center(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: const Color(0xD9141416),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                child: Text(
+                                  formatPlaybackTime(s.duration * at),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                    fontFeatures: [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ],
+          ),
         );
       },
     );
   }
 }
 
-class _SeekFeedback extends StatelessWidget {
-  const _SeekFeedback({required this.side, required this.seconds});
+class _RailPainter extends CustomPainter {
+  _RailPainter({
+    required this.played,
+    required this.buffered,
+    required this.accent,
+    required this.dragging,
+  });
 
-  final int side;
-  final int seconds;
+  final double played;
+  final double buffered;
+  final Color accent;
+  final bool dragging;
 
   @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: Align(
-        alignment: side < 0 ? Alignment.centerLeft : Alignment.centerRight,
-        child: FractionallySizedBox(
-          widthFactor: 0.34,
-          heightFactor: 1,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.08),
-              borderRadius: side < 0
-                  ? const BorderRadius.horizontal(right: Radius.circular(400))
-                  : const BorderRadius.horizontal(left: Radius.circular(400)),
-            ),
-            // Above the center buttons, so the label never covers them.
-            child: Align(
-              alignment: const Alignment(0, -0.3),
-              child: _Pill(
-                icon: side < 0 ? Icons.fast_rewind_rounded : Icons.fast_forward_rounded,
-                label: '${side < 0 ? '-' : '+'}$seconds s',
+  void paint(Canvas canvas, Size size) {
+    final h = dragging ? 6.0 : 4.0;
+    final y = size.height / 2;
+    void bar(double to, Color color) {
+      if (to <= 0) return;
+      canvas.drawRRect(
+        RRect.fromLTRBR(0, y - h / 2, size.width * to, y + h / 2, Radius.circular(h / 2)),
+        Paint()..color = color,
+      );
+    }
+
+    bar(1, const Color(0x47FFFFFF));
+    bar(buffered, const Color(0x66FFFFFF));
+    bar(played, accent);
+    canvas.drawCircle(Offset(size.width * played, y), dragging ? 9 : 7, Paint()..color = accent);
+  }
+
+  @override
+  bool shouldRepaint(_RailPainter old) =>
+      old.played != played ||
+      old.buffered != buffered ||
+      old.accent != accent ||
+      old.dragging != dragging;
+}
+
+class _Spinner extends StatelessWidget {
+  const _Spinner({required this.bridge});
+  final PlaybackBridge bridge;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: ValueListenableBuilder<PlaybackSnapshot>(
+          valueListenable: bridge.state,
+          builder: (context, s, _) => s.buffering && s.playing
+              ? const Center(
+                  child: SizedBox(
+                    width: 50,
+                    height: 50,
+                    child: CircularProgressIndicator(strokeWidth: 3.4, color: Colors.white),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+      );
+}
+
+class _SkipWave extends StatelessWidget {
+  const _SkipWave({required this.side, required this.label});
+  final int side;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: Align(
+          alignment: side < 0 ? Alignment.centerLeft : Alignment.centerRight,
+          child: FractionallySizedBox(
+            widthFactor: 0.36,
+            heightFactor: 1,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.14),
+                borderRadius: side < 0
+                    ? const BorderRadius.horizontal(right: Radius.elliptical(160, 400))
+                    : const BorderRadius.horizontal(left: Radius.elliptical(160, 400)),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    side < 0 ? Icons.fast_rewind_rounded : Icons.fast_forward_rounded,
+                    color: Colors.white,
+                    size: 32,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+                ],
               ),
             ),
           ),
         ),
-      ),
-    );
-  }
+      );
 }
 
-class _Pill extends StatelessWidget {
-  const _Pill({required this.icon, required this.label});
-  final IconData icon;
-  final String label;
+class _Bubble extends StatelessWidget {
+  const _Bubble({required this.child, this.detail});
+  final Widget child;
+  final String? detail;
 
   @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: Colors.white, size: 18),
-            const SizedBox(width: 6),
-            Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-          ],
+  Widget build(BuildContext context) => IgnorePointer(
+        child: Align(
+          alignment: const Alignment(0, -0.55),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: const Color(0xC7141416),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DefaultTextStyle.merge(
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                    child: child,
+                  ),
+                  if (detail != null)
+                    Text(detail!, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                ],
+              ),
+            ),
+          ),
         ),
-      ),
-    );
-  }
+      );
 }
 
-class _RoundButton extends StatelessWidget {
-  const _RoundButton({required this.icon, required this.onTap, this.size = 52, this.tooltip});
-
-  final IconData icon;
-  final VoidCallback onTap;
-  final double size;
-  final String? tooltip;
+class _LevelBar extends StatelessWidget {
+  const _LevelBar({required this.volume, required this.level});
+  final bool volume;
+  final double level;
 
   @override
-  Widget build(BuildContext context) {
-    final button = Material(
-      color: Colors.black.withValues(alpha: 0.35),
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: SizedBox(
-          width: size,
-          height: size,
-          child: Icon(icon, color: Colors.white, size: size * 0.56),
+  Widget build(BuildContext context) => IgnorePointer(
+        child: SafeArea(
+          minimum: const EdgeInsets.symmetric(horizontal: 28),
+          child: Align(
+            alignment: volume ? Alignment.centerRight : Alignment.centerLeft,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xC7141416),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      volume
+                          ? (level == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded)
+                          : Icons.light_mode_rounded,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 110,
+                      width: 6,
+                      child: RotatedBox(
+                        quarterTurns: 3,
+                        child: LinearProgressIndicator(
+                          value: level,
+                          minHeight: 6,
+                          borderRadius: BorderRadius.circular(3),
+                          backgroundColor: Colors.white24,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: 28,
+                      child: Text(
+                        '${(level * 100).round()}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         ),
-      ),
-    );
-    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
-  }
+      );
 }
 
-class _TopIcon extends StatelessWidget {
-  const _TopIcon(this.icon, this.tooltip, this.onTap);
+class _Icon extends StatelessWidget {
+  const _Icon(this.icon, this.tooltip, this.onTap);
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: tooltip,
-      onPressed: onTap,
-      icon: Icon(icon, color: Colors.white, size: 24),
-    );
-  }
-}
-
-class _BottomAction extends StatelessWidget {
-  const _BottomAction({required this.icon, required this.onTap, this.label});
-  final IconData icon;
-  final String? label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return TextButton.icon(
-      onPressed: onTap,
-      icon: Icon(icon, size: 20),
-      label: label == null ? const SizedBox.shrink() : Text(label!),
-      style: TextButton.styleFrom(
-        foregroundColor: Colors.white,
-        textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-        padding: EdgeInsets.symmetric(horizontal: label == null ? 6 : 10),
-        minimumSize: const Size(40, 38),
-      ),
-    );
-  }
-}
-
-class _QualityTile extends StatelessWidget {
-  const _QualityTile({required this.label, required this.selected, required this.onTap, this.detail});
-  final String label;
-  final String? detail;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      onTap: onTap,
-      leading: Icon(
-        selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-        color: selected ? Theme.of(context).colorScheme.primary : Colors.white54,
-      ),
-      title: Text(label, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
-      subtitle: detail == null ? null : Text(detail!, style: const TextStyle(color: Colors.white54, fontSize: 12)),
-    );
-  }
-}
-
-class _SheetTitle extends StatelessWidget {
-  const _SheetTitle(this.label);
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12, top: 4),
-      child: Text(
-        label,
-        style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => IconButton(
+        tooltip: tooltip,
+        onPressed: onTap,
+        icon: Icon(
+          icon,
+          color: Colors.white,
+          size: 25,
+          shadows: const [Shadow(blurRadius: 5, color: Colors.black45)],
+        ),
+      );
 }

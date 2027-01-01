@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'dart:ui' show Size;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_vlc_player/flutter_vlc_player.dart';
 import 'package:media_kit/media_kit.dart';
@@ -74,6 +76,22 @@ class QualityOption {
   }
 }
 
+/// One selectable sound track.
+@immutable
+class AudioOption {
+  const AudioOption({
+    required this.id,
+    required this.label,
+    this.selected = false,
+    this.raw,
+  });
+
+  final String id;
+  final String label;
+  final bool selected;
+  final Object? raw;
+}
+
 /// One interface over media_kit, video_player (ExoPlayer) and VLC so the
 /// seek bar and buttons exist once. Position updates are coalesced to about
 /// four per second and published through a [ValueListenable]; only widgets
@@ -99,6 +117,21 @@ abstract class PlaybackBridge {
 
   /// Locks playback to [option]; null returns to automatic selection.
   Future<void> selectQuality(QualityOption? option) async {}
+
+  /// Picks the best variant not above [height] once the variants are known.
+  Future<void> preferHeight(int height) async {
+    final options = await qualities();
+    if (options.isEmpty || options.any((o) => o.selected)) return;
+    final pick = options.where((o) => (o.height ?? 0) > 0 && o.height! <= height + 40);
+    await selectQuality(pick.isEmpty ? options.last : pick.first);
+  }
+
+  /// Sound tracks (languages); empty or one when there is no choice.
+  Future<List<AudioOption>> audioTracks() async => const [];
+  Future<void> selectAudio(AudioOption option) async {}
+
+  /// Shape of the picture, for the small window.
+  Size? get videoSize => null;
 
   /// Whether the engine can switch variants at all.
   bool get supportsQuality => false;
@@ -217,6 +250,35 @@ class _MediaKitBridge extends PlaybackBridge {
   }
 
   @override
+  Future<List<AudioOption>> audioTracks() async {
+    final current = player.state.track.audio.id;
+    final tracks = player.state.tracks.audio
+        .where((t) => t.id != 'auto' && t.id != 'no')
+        .toList();
+    return [
+      for (var i = 0; i < tracks.length; i++)
+        AudioOption(
+          id: tracks[i].id,
+          label: _trackName(tracks[i].title, tracks[i].language, i),
+          selected: current == tracks[i].id || (current == 'auto' && i == 0),
+          raw: tracks[i],
+        ),
+    ];
+  }
+
+  @override
+  Future<void> selectAudio(AudioOption option) async {
+    final raw = option.raw;
+    if (raw is AudioTrack) await player.setAudioTrack(raw);
+  }
+
+  @override
+  Size? get videoSize {
+    final w = player.state.width, h = player.state.height;
+    return w == null || h == null ? null : Size(w.toDouble(), h.toDouble());
+  }
+
+  @override
   void dispose() {
     cancelPending();
     for (final s in _subs) {
@@ -301,6 +363,28 @@ class _NativeBridge extends PlaybackBridge {
   }
 
   @override
+  Future<List<AudioOption>> audioTracks() async {
+    if (!controller.isAudioTrackSupportAvailable()) return const [];
+    final tracks = await controller.getAudioTracks();
+    return [
+      for (var i = 0; i < tracks.length; i++)
+        AudioOption(
+          id: tracks[i].id,
+          label: _trackName(tracks[i].label, tracks[i].language, i),
+          selected: tracks[i].isSelected,
+        ),
+    ];
+  }
+
+  @override
+  Future<void> selectAudio(AudioOption option) =>
+      controller.selectAudioTrack(option.id);
+
+  @override
+  Size? get videoSize =>
+      controller.value.size.isEmpty ? null : controller.value.size;
+
+  @override
   void dispose() {
     cancelPending();
     controller.removeListener(_onChange);
@@ -351,4 +435,13 @@ class _VlcBridge extends PlaybackBridge {
     controller.removeListener(_onChange);
     super.dispose();
   }
+}
+
+String _trackName(String? title, String? language, int index) {
+  final parts = [title, language]
+      .whereType<String>()
+      .map((e) => e.trim())
+      .where((e) => e.isNotEmpty && e != 'und')
+      .toSet();
+  return parts.isEmpty ? '${index + 1}' : parts.join(' · ');
 }

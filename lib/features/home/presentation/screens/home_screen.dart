@@ -7,6 +7,7 @@ import '../../../../core/settings/app_settings_provider.dart';
 import '../../../../core/sync/sync_provider.dart';
 import '../../../../core/theme/theme_x.dart';
 import '../../../../core/tutorial/onboarding_tutorial_dialog.dart';
+import '../../../../core/widgets/brand.dart';
 import '../../../../core/widgets/ui_kit.dart';
 import '../../../library/presentation/screens/library_screen.dart';
 import '../../../player/presentation/providers/mini_player_provider.dart';
@@ -16,7 +17,7 @@ import '../../../search/presentation/screens/search_screen.dart';
 import '../../../settings/presentation/screens/settings_screen.dart';
 import 'home_content.dart';
 
-/// App shell: bottom bar on phones, side rail on tablets and desktop.
+/// App shell: floating bar on phones, side rail on tablets and desktop.
 /// Tabs are built on first visit and keep their state; hidden tabs stop
 /// their animations (TickerMode) so they cost nothing while out of view.
 class HomeScreen extends ConsumerStatefulWidget {
@@ -47,8 +48,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       ref.read(syncServiceProvider);
+      await SplashGate.gone(context);
+      if (!mounted) return;
       final seenTutorial = ref.read(appSettingsProvider).hasSeenTutorial;
       if (!seenTutorial && mounted) {
         OnboardingTutorialDialog.show(context);
@@ -99,7 +102,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final text = ref.watch(appTextProvider);
     final miniActive =
         ref.watch(miniPlayerProvider.select((s) => s.isActive));
     final wide = Breakpoints.isWide(context);
@@ -125,27 +127,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return Scaffold(
         body: Row(
           children: [
-            NavigationRail(
-              selectedIndex: _currentIndex,
-              onDestinationSelected: _select,
-              labelType: NavigationRailLabelType.all,
-              backgroundColor: context.cs.surfaceContainerLow,
-              indicatorColor: context.cs.primary.withValues(alpha: 0.18),
-              selectedIconTheme: IconThemeData(color: context.cs.primary),
-              leading: Padding(
-                padding: const EdgeInsets.only(top: 12, bottom: 20),
-                child: _BrandMark(),
-              ),
-              destinations: [
-                for (final t in _tabs)
-                  NavigationRailDestination(
-                    icon: Icon(t.icon),
-                    selectedIcon: Icon(t.selectedIcon),
-                    label: Text(text.t(t.labelKey)),
-                  ),
-              ],
-            ),
-            VerticalDivider(width: 1, color: context.line),
+            _SideRail(index: _currentIndex, onSelect: _select),
             Expanded(
               child: Column(
                 children: [
@@ -159,42 +141,215 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       );
     }
 
+    // The bar floats over the page, so lists run to the screen's edge. The
+    // scaffold adds its height to the bottom padding the lists read.
     return Scaffold(
+      extendBody: true,
       body: stack,
       bottomNavigationBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           ?mini,
-          NavigationBar(
-            selectedIndex: _currentIndex,
-            onDestinationSelected: _select,
-            height: 64,
-            destinations: [
-              for (final t in _tabs)
-                NavigationDestination(
-                  icon: Icon(t.icon),
-                  selectedIcon: Icon(t.selectedIcon),
-                  label: text.t(t.labelKey),
-                ),
-            ],
-          ),
+          _FloatingBar(index: _currentIndex, onSelect: _select),
         ],
       ),
     );
   }
 }
 
-class _BrandMark extends StatelessWidget {
+/// Phone navigation: a floating pill. The open tab shows its name.
+class _FloatingBar extends ConsumerWidget {
+  const _FloatingBar({required this.index, required this.onSelect});
+
+  final int index;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = ref.watch(appTextProvider);
+    final bg = context.bg;
+    return DecoratedBox(
+      // Fades the list out behind the bar.
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [bg.withValues(alpha: 0), bg.withValues(alpha: 0.92)],
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.only(bottom: 12),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+          child: Center(
+            heightFactor: 1,
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 420),
+              height: 62,
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: context.cs.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(31),
+                border: Border.all(color: context.line),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: context.isLight ? 0.10 : 0.45),
+                    blurRadius: 24,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < _tabs.length; i++)
+                    Expanded(
+                      flex: i == index ? 17 : 10,
+                      child: _BarItem(
+                        tab: _tabs[i],
+                        label: text.t(_tabs[i].labelKey),
+                        selected: i == index,
+                        onTap: () => onSelect(i),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BarItem extends StatelessWidget {
+  const _BarItem({
+    required this.tab,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final _Tab tab;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        color: context.cs.primary,
-        borderRadius: BorderRadius.circular(12),
+    final cs = context.cs;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        color: selected ? cs.primary : Colors.transparent,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                selected ? tab.selectedIcon : tab.icon,
+                size: 24,
+                color: selected ? cs.onPrimary : cs.onSurfaceVariant,
+              ),
+              if (selected) ...[
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.fade,
+                    textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.15),
+                    style: TextStyle(
+                      color: cs.onPrimary,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
-      child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
+    );
+  }
+}
+
+/// Tablet and desktop navigation.
+class _SideRail extends ConsumerWidget {
+  const _SideRail({required this.index, required this.onSelect});
+
+  final int index;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = ref.watch(appTextProvider);
+    final cs = context.cs;
+    return ColoredBox(
+      color: cs.surfaceContainerLow,
+      child: SafeArea(
+        right: false,
+        child: SizedBox(
+          width: 92,
+          child: Column(
+            children: [
+              const SizedBox(height: 20),
+              const BrandMark(size: 44),
+              const SizedBox(height: 28),
+              for (var i = 0; i < _tabs.length; i++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  child: Semantics(
+                    selected: i == index,
+                    button: true,
+                    child: Material(
+                      color: i == index ? cs.primary.withValues(alpha: 0.14) : Colors.transparent,
+                      borderRadius: BorderRadius.circular(18),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => onSelect(i),
+                        child: SizedBox(
+                          width: double.infinity,
+                          height: 64,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                i == index ? _tabs[i].selectedIcon : _tabs[i].icon,
+                                color: i == index ? cs.primary : cs.onSurfaceVariant,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                text.t(_tabs[i].labelKey),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: i == index ? FontWeight.w700 : FontWeight.w500,
+                                  color: i == index ? cs.onSurface : cs.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

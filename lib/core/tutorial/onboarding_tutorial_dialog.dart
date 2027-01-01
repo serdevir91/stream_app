@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../i18n/app_text.dart';
 import '../settings/app_settings_provider.dart';
+import '../theme/app_theme.dart';
+import '../widgets/brand.dart';
 
 class OnboardingTutorialDialog extends ConsumerStatefulWidget {
   const OnboardingTutorialDialog({super.key});
@@ -46,101 +48,38 @@ class _OnboardingTutorialDialogState
     final isAr = text.languageCode == 'ar';
     final isFa = text.languageCode == 'fa';
 
+    String pick(String en, String tr, String ar, String fa) =>
+        isTr ? tr : isAr ? ar : isFa ? fa : en;
+
     final slides = [
       _TutorialSlideData(
+        icon: Icons.subtitles_rounded,
+        color: AppColors.amber,
+        title: pick('Subtitles in time', 'Zamanında altyazı', 'ترجمة متزامنة', 'زیرنویس هماهنگ'),
+        description: pick('The player finds a subtitle in your language, listens to the sound and lines the two up. You can still move it by hand.', 'Oynatıcı dilinizde altyazı bulur, sesi dinler ve ikisini eşler. İsterseniz elle de kaydırabilirsiniz.', 'يجد المشغل ترجمة بلغتك ويستمع إلى الصوت ليطابقها معه. ويمكنك ضبطها يدوياً أيضاً.', 'پخش‌کننده زیرنویس زبان شما را پیدا می‌کند، به صدا گوش می‌دهد و آن‌ها را هماهنگ می‌کند. تنظیم دستی هم ممکن است.'),
+      ),
+      _TutorialSlideData(
+        icon: Icons.video_file_rounded,
+        color: AppColors.ember,
+        title: pick('Your own videos', 'Kendi videolarınız', 'مقاطعك الخاصة', 'ویدیوهای خودتان'),
+        description: pick('Open a file from your device or a video link from the button at the top of Home. Quality and speed are one tap away.', 'Ana sayfanın üstündeki düğmeyle cihazınızdan dosya veya bir video bağlantısı açın. Kalite ve hız tek dokunuş uzakta.', 'افتح ملفاً من جهازك أو رابط فيديو من الزر أعلى الصفحة الرئيسية. الجودة والسرعة بلمسة واحدة.', 'از دکمه بالای صفحه اصلی، فایل دستگاه یا پیوند ویدیو را باز کنید. کیفیت و سرعت با یک لمس در دسترس است.'),
+      ),
+      _TutorialSlideData(
         icon: Icons.playlist_play_rounded,
-        color: Colors.purpleAccent,
-        title: isTr
-            ? 'Akıllı Sezon Geçişi'
-            : isAr
-                ? 'الانتقال الذكي للمواسم'
-                : isFa
-                    ? 'انتقال هوشمند فصل‌ها'
-                    : 'Smart Season Rollover',
-        description: isTr
-            ? 'Dizi sezonunuz bittiğinde uygulama otomatik olarak sıradaki yeni sezona geçer. Kaldığınız yerden kesintisiz izlemeye devam edin!'
-            : isAr
-                ? 'عند انتهاء الموسم، ينتقل التطبيق تلقائياً للموسم التالي بدون توقف!'
-                : isFa
-                    ? 'پس از اتمام فصل سریال، برنامه به صورت خودکار به فصل بعد منتقل می‌شود.'
-                    : 'When a season ends, continue watching automatically advances to Season 2 Episode 1 seamlessly.',
+        color: AppColors.coral,
+        title: pick('Carry on where you stopped', 'Kaldığınız yerden devam', 'تابع من حيث توقفت', 'ادامه از همان‌جا'),
+        description: pick('Home keeps your place in every film. When a season ends, the next one is ready.', 'Ana sayfa her filmde yerinizi tutar. Sezon bitince sıradaki sezon hazırdır.', 'تحفظ الصفحة الرئيسية موضعك في كل فيلم. وعند انتهاء الموسم يكون التالي جاهزاً.', 'صفحه اصلی جای شما را در هر فیلم نگه می‌دارد. با پایان فصل، فصل بعد آماده است.'),
       ),
       _TutorialSlideData(
         icon: Icons.style_rounded,
-        color: Colors.amberAccent,
-        title: isTr
-            ? 'Keşfet Swipe Kartları'
-            : isAr
-                ? 'بطاقات الاستكشاف'
-                : isFa
-                    ? 'کارت‌های کشف'
-                    : 'Discover Swipe Cards',
-        description: isTr
-            ? 'Letterboxd ve Tinder tarzı kartlar! Sağa kaydır: İzledim, Sola kaydır: Listeme Ekle. Korku, aksiyon gibi türleri seçip IMDb puanına göre keşfe çıkın.'
-            : isAr
-                ? 'اسحب يميناً لوضعها كمشاهدة، ويساراً لإضافتها لقائمتك، مع فلترة حسب النوع وتقييم IMDb!'
-                : isFa
-                    ? 'کارت‌های تعاملی! برای تماشا به راست بکشید، برای افزودن به لیست به چپ، همراه با فیلتر ژانر و نمره IMDb.'
-                    : 'Tinder & Letterboxd style swipe deck! Swipe right for Watched, swipe left for My List. Filter by genre and IMDb ratings.',
-      ),
-      _TutorialSlideData(
-        icon: Icons.download_for_offline_rounded,
-        color: Colors.cyanAccent,
-        title: isTr
-            ? 'IDM İndirme ve Tüm Sezon'
-            : isAr
-                ? 'تحميل الحلقات والمواسم'
-                : isFa
-                    ? 'دانلود قسمت‌ها و کل فصل'
-                    : 'Download Manager & Full Season',
-        description: isTr
-            ? 'İstediğiniz kaliteyi (1080p, 720p) seçip indirin! Dilerseniz "Tüm Sezonu İndir" ile tek tıkla tüm bölümleri sıraya alın. Çevrimdışı dilediğiniz an izleyin.'
-            : isAr
-                ? 'اختر الجودة المطلوبة وحمل الأفلام أو مواسم كاملة بضغطة واحدة للمشاهدة بدون إنترنت.'
-                : isFa
-                    ? 'کیفیت مورد نظر را انتخاب و فیلم یا کل فصل را با یک کلیک برای تماشای آفلاین دانلود کنید.'
-                    : 'Select video quality and download movies or entire TV seasons with one tap. Watch offline anytime!',
-      ),
-      _TutorialSlideData(
-        icon: Icons.subtitles_rounded,
-        color: Colors.greenAccent,
-        title: isTr
-            ? 'Otomatik Altyazı Eşleme'
-            : isAr
-                ? 'مطابقة الترجمة التلقائية'
-                : isFa
-                    ? 'هماهنگی خودکار زیرنویس'
-                    : 'Auto Subtitle Matcher',
-        description: isTr
-            ? 'İndirilen tüm içeriklerin altyazısı arka planda otomatik olarak aranır, seçtiğiniz dilde indirilip videoyla birebir eşleştirilir.'
-            : isAr
-                ? 'يتم البحث عن ملفات الترجمة وتنزيلها تلقائياً لمطابقة الفيديو دون تدخل منك.'
-                : isFa
-                    ? 'زیرنویس هماهنگ به صورت خودکار دانلود و به فایل ویدیوی شما متصل می‌شود.'
-                    : 'Downloaded media automatically searches, fetches, and pairs matching subtitles (.srt) for offline playback.',
-      ),
-      _TutorialSlideData(
-        icon: Icons.backup_rounded,
-        color: Colors.deepOrangeAccent,
-        title: isTr
-            ? 'Tam Yedekleme ve Oynatıcı'
-            : isAr
-                ? 'النسخ الاحتياطي والمشغل'
-                : isFa
-                    ? 'پشتیبان‌گیری کامل و پلیر'
-                    : 'Full Backup & Player Engines',
-        description: isTr
-            ? 'İzleme listeniz ve izledikleriniz eksiksiz JSON olarak yedeklenir. ExoPlayer ve MediaKit (MPV) motorları, AMOLED saf siyah tema ile tam kontrol sizde!'
-            : isAr
-                ? 'نسخ احتياطي كامل لقائمتك وسجلك كملف JSON، مع دعم شاشات AMOLED ومحركات تشغيل متطورة.'
-                : isFa
-                    ? 'پشتیبان‌گیری کامل از لیست و تاریخچه به صورت JSON همراه با تم مشکی AMOLED و موتورهای پخش قدرتمند.'
-                    : 'Complete JSON backup for your list and watched history. Native & MediaKit players, plus AMOLED black mode.',
+        color: AppColors.good,
+        title: pick('Find something new', 'Yeni bir şey keşfedin', 'اكتشف الجديد', 'چیز تازه‌ای پیدا کنید'),
+        description: pick('Swipe cards in Discover: right for watched, left for your list. Filter by genre and rating.', 'Keşfet kartlarını kaydırın: sağa izledim, sola listeme ekle. Türe ve puana göre süzün.', 'اسحب البطاقات: يميناً لما شاهدته ويساراً لقائمتك. ويمكنك التصفية حسب النوع والتقييم.', 'کارت‌ها را بکشید: راست برای دیده‌شده، چپ برای فهرست شما. بر پایه ژانر و امتیاز فیلتر کنید.'),
       ),
     ];
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final dialogBg = isDark ? const Color(0xFF14141E) : Colors.white;
+    final dialogBg = isDark ? AppColors.ink1 : Colors.white;
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
@@ -158,21 +97,7 @@ class _OnboardingTutorialDialogState
                 children: [
                   Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .primary
-                              .withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Icon(
-                          Icons.play_circle_fill_rounded,
-                          color: Theme.of(context).colorScheme.primary,
-                          size: 20,
-                        ),
-                      ),
+                      const BrandMark(size: 28),
                       const SizedBox(width: 8),
                       Text(
                         'Stream App',
@@ -187,7 +112,7 @@ class _OnboardingTutorialDialogState
                   TextButton(
                     onPressed: _finishTutorial,
                     style: TextButton.styleFrom(
-                      foregroundColor: Colors.white54,
+                      foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                     child: Text(
                       isTr
@@ -216,10 +141,12 @@ class _OnboardingTutorialDialogState
                 },
                 itemBuilder: (context, idx) {
                   final slide = slides[idx];
-                  return Padding(
+                  // Scrolls on a phone held sideways.
+                  return Center(
+                    child: SingleChildScrollView(
                     padding: const EdgeInsets.symmetric(horizontal: 24),
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Container(
                           width: 90,
@@ -266,6 +193,7 @@ class _OnboardingTutorialDialogState
                           ),
                         ),
                       ],
+                    ),
                     ),
                   );
                 },

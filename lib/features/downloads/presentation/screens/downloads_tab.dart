@@ -10,6 +10,7 @@ import '../../data/services/download_service.dart';
 import '../../domain/entities/download_item.dart';
 import '../providers/download_provider.dart';
 import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/theme/app_theme.dart';
 
 class DownloadsTab extends ConsumerWidget {
   const DownloadsTab({super.key});
@@ -39,13 +40,13 @@ class DownloadsTab extends ConsumerWidget {
                 width: 90,
                 height: 90,
                 decoration: BoxDecoration(
-                  color: Colors.cyanAccent.withValues(alpha: 0.12),
+                  color: context.cs.primary.withValues(alpha: 0.12),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.download_for_offline_outlined,
                   size: 48,
-                  color: Colors.cyanAccent,
+                  color: context.cs.primary,
                 ),
               ),
               const SizedBox(height: 20),
@@ -81,14 +82,14 @@ class DownloadsTab extends ConsumerWidget {
     }
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      padding: EdgeInsets.fromLTRB(16, 12, 16, 24 + MediaQuery.paddingOf(context).bottom),
       children: [
         // Active Downloads Section
         if (activeDownloads.isNotEmpty) ...[
           Row(
             children: [
-              const Icon(Icons.downloading_rounded,
-                  color: Colors.cyanAccent, size: 20),
+              Icon(Icons.downloading_rounded,
+                  color: context.cs.primary, size: 20),
               const SizedBox(width: 8),
               Text(
                 isTr
@@ -138,7 +139,7 @@ class DownloadsTab extends ConsumerWidget {
             Row(
               children: [
                 const Icon(Icons.check_circle_rounded,
-                    color: Colors.greenAccent, size: 20),
+                    color: AppColors.good, size: 20),
                 const SizedBox(width: 8),
                 Text(
                   isTr
@@ -226,12 +227,12 @@ class _FailedDownloadCard extends ConsumerWidget {
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.refresh_rounded, color: Colors.cyanAccent),
+            icon: Icon(Icons.refresh_rounded, color: context.cs.primary),
             tooltip: text.t('try_again'),
             onPressed: () => service.retryDownload(item.id),
           ),
           IconButton(
-            icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+            icon: const Icon(Icons.delete_outline_rounded, color: AppColors.danger),
             tooltip: isTr ? 'Sil' : 'Delete',
             onPressed: () => service.deleteDownload(item.id),
           ),
@@ -274,7 +275,7 @@ class _ActiveDownloadCard extends ConsumerWidget {
       decoration: BoxDecoration(
         color: context.fg.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.cyanAccent.withValues(alpha: 0.3)),
+        border: Border.all(color: context.cs.primary.withValues(alpha: 0.3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -316,8 +317,8 @@ class _ActiveDownloadCard extends ConsumerWidget {
                         'S${item.season} • E${item.episode}${item.episodeTitle != null ? " - ${item.episodeTitle}" : ""}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.cyanAccent,
+                        style: TextStyle(
+                          color: context.cs.primary,
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
@@ -345,7 +346,7 @@ class _ActiveDownloadCard extends ConsumerWidget {
                           Text(
                             item.speed,
                             style: const TextStyle(
-                              color: Colors.greenAccent,
+                              color: AppColors.good,
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
                             ),
@@ -358,7 +359,7 @@ class _ActiveDownloadCard extends ConsumerWidget {
               IconButton(
                 icon: Icon(Icons.close_rounded, color: context.fgMuted),
                 onPressed: () => service.cancelDownload(item.id),
-                tooltip: 'İptal Et',
+                tooltip: MaterialLocalizations.of(context).cancelButtonLabel,
               ),
             ],
           ),
@@ -368,7 +369,7 @@ class _ActiveDownloadCard extends ConsumerWidget {
             child: LinearProgressIndicator(
               value: item.progress > 0 ? item.progress : null,
               backgroundColor: context.line,
-              valueColor: const AlwaysStoppedAnimation(Colors.cyanAccent),
+              valueColor: AlwaysStoppedAnimation(context.cs.primary),
               minHeight: 6,
             ),
           ),
@@ -381,9 +382,9 @@ class _ActiveDownloadCard extends ConsumerWidget {
                 style: const TextStyle(color: Colors.grey, fontSize: 11),
               ),
               Text(
-                '%$percent',
-                style: const TextStyle(
-                  color: Colors.cyanAccent,
+                '$percent%',
+                style: TextStyle(
+                  color: context.cs.primary,
                   fontWeight: FontWeight.bold,
                   fontSize: 11,
                 ),
@@ -529,21 +530,21 @@ class _CompletedDownloadCard extends ConsumerWidget {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: Colors.greenAccent.withValues(alpha: 0.2),
+                          color: AppColors.good.withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(4),
                         ),
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.subtitles_rounded,
-                                size: 11, color: Colors.greenAccent),
-                            SizedBox(width: 3),
+                            const Icon(Icons.subtitles_rounded,
+                                size: 11, color: AppColors.good),
+                            const SizedBox(width: 3),
                             Text(
-                              'Altyazılı',
-                              style: TextStyle(
+                              isTr ? 'Altyazılı' : 'Subtitles',
+                              style: const TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.bold,
-                                color: Colors.greenAccent,
+                                color: AppColors.good,
                               ),
                             ),
                           ],
@@ -580,7 +581,7 @@ class _CompletedDownloadCard extends ConsumerWidget {
                           value: 'ext:',
                           child: Row(
                             children: [
-                              const Icon(Icons.open_in_new_rounded, color: Colors.greenAccent, size: 20),
+                              const Icon(Icons.open_in_new_rounded, color: AppColors.good, size: 20),
                               const SizedBox(width: 10),
                               Text(text.t('open_in_external_player')),
                             ],
@@ -600,7 +601,7 @@ class _CompletedDownloadCard extends ConsumerWidget {
                         value: 'native',
                         child: Row(
                           children: [
-                            const Icon(Icons.play_circle_outline, color: Colors.cyanAccent, size: 20),
+                            Icon(Icons.play_circle_outline, color: context.cs.primary, size: 20),
                             const SizedBox(width: 10),
                             Text(isTr ? 'ExoPlayer ile Oynat' : 'Play with ExoPlayer'),
                           ],
@@ -610,7 +611,7 @@ class _CompletedDownloadCard extends ConsumerWidget {
                         value: 'mediakit',
                         child: Row(
                           children: [
-                            const Icon(Icons.smart_display_outlined, color: Colors.purpleAccent, size: 20),
+                            const Icon(Icons.smart_display_outlined, color: AppColors.ember, size: 20),
                             const SizedBox(width: 10),
                             Text(isTr ? 'MediaKit ile Oynat' : 'Play with MediaKit'),
                           ],
@@ -622,7 +623,7 @@ class _CompletedDownloadCard extends ConsumerWidget {
               ),
               IconButton(
                 icon: const Icon(Icons.delete_outline_rounded,
-                    size: 20, color: Colors.redAccent),
+                    size: 20, color: AppColors.danger),
                 onPressed: () async {
                   final confirm = await showDialog<bool>(
                     context: context,
@@ -644,7 +645,7 @@ class _CompletedDownloadCard extends ConsumerWidget {
                           onPressed: () => Navigator.of(ctx).pop(true),
                           child: Text(
                             text.languageCode == 'tr' ? 'Sil' : 'Delete',
-                            style: const TextStyle(color: Colors.redAccent),
+                            style: const TextStyle(color: AppColors.danger),
                           ),
                         ),
                       ],

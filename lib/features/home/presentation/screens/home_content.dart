@@ -6,11 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/i18n/app_text.dart';
 import '../../../../core/settings/app_settings_provider.dart';
 import '../../../../core/settings/tmdb_instructions_dialog.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/theme_x.dart';
 import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/widgets/brand.dart';
 import '../../../../core/widgets/ui_kit.dart';
 import '../../../discover/presentation/screens/discover_screen.dart';
 import '../../../library/presentation/providers/library_provider.dart';
+import '../../../open/presentation/open_video_sheet.dart';
 import '../../../player/data/repositories/watch_history_repository.dart';
 import '../../../player/domain/entities/watch_history.dart';
 import '../../../player/presentation/providers/player_provider.dart';
@@ -24,12 +27,24 @@ import 'category_media_screen.dart';
 /// category rails. Each section watches only its own provider, so a change
 /// in one (say, watch progress) does not rebuild the others, and category
 /// rails fetch only when scrolled near.
-class HomeContent extends ConsumerWidget {
+class HomeContent extends ConsumerStatefulWidget {
   const HomeContent({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final text = ref.watch(appTextProvider);
+  ConsumerState<HomeContent> createState() => _HomeContentState();
+}
+
+class _HomeContentState extends ConsumerState<HomeContent> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final categories =
         ref.watch(appSettingsProvider.select((s) => s.homeCategories));
     final hasToken = ref.watch(
@@ -37,7 +52,9 @@ class HomeContent extends ConsumerWidget {
     );
 
     return Scaffold(
+      extendBodyBehindAppBar: true,
       body: RefreshIndicator(
+        edgeOffset: MediaQuery.paddingOf(context).top + kToolbarHeight,
         onRefresh: () async {
           ref.invalidate(featuredWeeklyProvider);
           ref.invalidate(continueWatchingProvider);
@@ -45,53 +62,172 @@ class HomeContent extends ConsumerWidget {
             _invalidateCategory(ref, key);
           }
         },
-        child: CustomScrollView(
-          slivers: [
-            SliverAppBar(
-              floating: true,
-              snap: true,
-              titleSpacing: 16,
-              title: Row(
-                children: [
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: context.cs.primary,
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: const Icon(Icons.play_arrow_rounded,
-                        color: Colors.white, size: 22),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(text.t('app_name')),
-                ],
-              ),
-              actions: [
-                IconButton(
-                  icon: const Icon(Icons.explore_outlined),
-                  tooltip: text.t('discover'),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => const DarkScope(child: DiscoverScreen()),
-                    ),
-                  ),
+        child: Stack(
+          children: [
+            CustomScrollView(
+              controller: _scroll,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: hasToken ? const _FeaturedHero() : const _Welcome(),
                 ),
-                const SizedBox(width: 4),
+                const SliverToBoxAdapter(child: _ContinueWatchingSection()),
+                const SliverToBoxAdapter(child: _MyListSection()),
+                if (hasToken)
+                  SliverList.builder(
+                    itemCount: categories.length,
+                    itemBuilder: (context, index) =>
+                        _CategoryRail(categoryKey: categories[index]),
+                  ),
+                SliverToBoxAdapter(
+                  child: SizedBox(height: 24 + MediaQuery.paddingOf(context).bottom),
+                ),
               ],
             ),
-            if (!hasToken) const SliverToBoxAdapter(child: _TokenBanner()),
-            const SliverToBoxAdapter(child: _FeaturedHero()),
-            const SliverToBoxAdapter(child: _ContinueWatchingSection()),
-            const SliverToBoxAdapter(child: _MyListSection()),
-            SliverList.builder(
-              itemCount: categories.length,
-              itemBuilder: (context, index) =>
-                  _CategoryRail(categoryKey: categories[index]),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: _TopBar(scroll: _scroll, overArt: hasToken),
             ),
-            const SliverToBoxAdapter(child: SizedBox(height: 28)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Mark, name and two actions. Clear over the artwork, solid once the page
+/// has scrolled away from it.
+class _TopBar extends ConsumerWidget {
+  const _TopBar({required this.scroll, required this.overArt});
+
+  final ScrollController scroll;
+  final bool overArt;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = ref.watch(appTextProvider);
+    return AnimatedBuilder(
+      animation: scroll,
+      builder: (context, _) {
+        final offset = scroll.hasClients ? scroll.offset : 0.0;
+        final solid = overArt ? ((offset - 120) / 160).clamp(0.0, 1.0) : (offset / 24).clamp(0.0, 1.0);
+        // White on the artwork in every theme, page text color afterwards.
+        final fg = overArt ? Color.lerp(Colors.white, context.fg, solid)! : context.fg;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: context.bg.withValues(alpha: solid),
+          ),
+          child: SafeArea(
+            bottom: false,
+            child: SizedBox(
+              height: kToolbarHeight,
+              child: Row(
+                children: [
+                  const SizedBox(width: 14),
+                  const BrandMark(size: 36),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      text.t('app_name'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: fg,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: Icon(Icons.add_link_rounded, color: fg),
+                    tooltip: text.t('open_video'),
+                    onPressed: () => showOpenVideoSheet(context),
+                  ),
+                  IconButton(
+                    icon: Icon(Icons.explore_outlined, color: fg),
+                    tooltip: text.t('discover'),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const DarkScope(child: DiscoverScreen()),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// First run, before a catalogue is connected: the player already works.
+class _Welcome extends ConsumerWidget {
+  const _Welcome();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = ref.watch(appTextProvider);
+    return Padding(
+      padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top + kToolbarHeight + 8),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Material(
+              color: context.card,
+              borderRadius: BorderRadius.circular(24),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => showOpenVideoSheet(context),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 22, 20, 22),
+                  child: Row(
+                    children: [
+                      const BrandMark(size: 76),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              text.t('open_video'),
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              text.t('open_video_desc'),
+                              style: TextStyle(color: context.fgMuted, height: 1.35),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right_rounded, color: context.fgMuted),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const _TokenBanner(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 16, 28, 8),
+            child: Text(
+              text.t('empty_home'),
+              textAlign: TextAlign.center,
+              style: TextStyle(color: context.fgFaint, height: 1.4),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -215,66 +351,70 @@ class _FeaturedHeroState extends ConsumerState<_FeaturedHero> {
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(featuredWeeklyProvider);
-    final width = MediaQuery.sizeOf(context).width;
-    final wide = width >= 700;
-    final height = wide ? (width * 0.36).clamp(320.0, 480.0) : width * 0.62 + 96;
+    final screen = MediaQuery.sizeOf(context);
+    final wide = screen.width >= 700;
+    final height = wide
+        ? (screen.height * 0.72).clamp(380.0, 680.0)
+        : (screen.height * 0.64).clamp(420.0, 640.0);
 
     return async.when(
-      loading: () => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-        child: SkeletonBox(height: height, radius: 20),
-      ),
-      error: (_, _) => const SizedBox.shrink(),
+      loading: () => SkeletonBox(height: height, radius: 0),
+      error: (_, _) => SizedBox(height: MediaQuery.paddingOf(context).top + kToolbarHeight),
       data: (items) {
         final usable = items
             .where((i) => (i.backdropUrl ?? i.posterUrl ?? '').isNotEmpty)
-            .take(10)
+            .take(8)
             .toList();
         _syncTimer(usable.length);
-        if (usable.isEmpty) return const SizedBox.shrink();
-        return Column(
-          children: [
-            SizedBox(
-              height: height,
-              child: PageView.builder(
+        if (usable.isEmpty) {
+          return SizedBox(height: MediaQuery.paddingOf(context).top + kToolbarHeight);
+        }
+        return SizedBox(
+          height: height,
+          child: Stack(
+            children: [
+              PageView.builder(
                 controller: _controller,
                 itemCount: usable.length,
                 onPageChanged: (i) => _page.value = i,
-                itemBuilder: (context, index) => Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: _HeroCard(item: usable[index], wide: wide),
+                itemBuilder: (context, index) => _HeroPage(item: usable[index], wide: wide),
+              ),
+              Positioned(
+                left: wide ? 40 : 16,
+                right: wide ? 40 : 16,
+                bottom: 6,
+                child: ValueListenableBuilder<int>(
+                  valueListenable: _page,
+                  builder: (context, page, _) => Row(
+                    children: [
+                      for (var i = 0; i < usable.length; i++)
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 260),
+                          curve: Curves.easeOutCubic,
+                          margin: const EdgeInsets.only(right: 5),
+                          width: i == page ? 26 : 10,
+                          height: 3,
+                          decoration: BoxDecoration(
+                            color: i == page ? context.cs.primary : context.fg.withValues(alpha: 0.22),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
-            ValueListenableBuilder<int>(
-              valueListenable: _page,
-              builder: (context, page, _) => Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  for (var i = 0; i < usable.length; i++)
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 220),
-                      margin: const EdgeInsets.symmetric(horizontal: 3),
-                      width: i == page ? 18 : 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: i == page ? context.cs.primary : context.line,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );
   }
 }
 
-class _HeroCard extends ConsumerWidget {
-  const _HeroCard({required this.item, required this.wide});
+/// One featured title: the artwork runs under the status bar and melts into
+/// the page, whatever the theme.
+class _HeroPage extends ConsumerWidget {
+  const _HeroPage({required this.item, required this.wide});
 
   final MediaItem item;
   final bool wide;
@@ -282,137 +422,148 @@ class _HeroCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final text = ref.watch(appTextProvider);
-    final hasBackdrop = (item.backdropUrl ?? '').isNotEmpty;
-    final image = hasBackdrop
-        ? tmdbSized(item.backdropUrl, wide ? 'w1280' : 'w780')
-        : tmdbSized(item.posterUrl, 'w500');
+    final bg = context.bg;
+    // Tall screens show the poster, wide ones the backdrop.
+    final poster = item.posterUrl ?? '';
+    final backdrop = item.backdropUrl ?? '';
+    final usePoster = wide ? backdrop.isEmpty : poster.isNotEmpty;
+    final image = usePoster ? tmdbSized(poster, 'w780') : tmdbSized(backdrop, 'w1280');
+    final saved = ref.watch(libraryProvider.select((l) => l.any((m) => m.id == item.id)));
+    final side = wide ? 40.0 : 16.0;
 
     return GestureDetector(
       onTap: () => _openDetails(context, item),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            AppNetworkImage(
-              image,
-              fit: BoxFit.cover,
-              alignment: hasBackdrop ? Alignment.center : Alignment.topCenter,
-              errorBuilder: (_, _, _) => const ColoredBox(color: Colors.black45),
-            ),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: [0.35, 1],
-                  colors: [Colors.transparent, Color(0xE6000000)],
-                ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          AppNetworkImage(
+            image,
+            fit: BoxFit.cover,
+            alignment: Alignment.topCenter,
+            errorBuilder: (_, _, _) => ColoredBox(color: context.cardHigh),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: const [0, 0.2, 0.42, 0.78, 1],
+                colors: [
+                  Colors.black.withValues(alpha: 0.55),
+                  Colors.transparent,
+                  bg.withValues(alpha: 0),
+                  bg.withValues(alpha: 0.9),
+                  bg,
+                ],
               ),
             ),
-            Positioned(
-              left: 18,
-              right: 18,
-              bottom: 16,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      _Chip(item.type == 'tv' ? text.t('series') : text.t('movie')),
-                      if ((item.rating ?? 0) > 0) ...[
-                        const SizedBox(width: 6),
-                        RatingBadge(item.rating!),
-                      ],
+          ),
+          Positioned(
+            left: side,
+            right: side,
+            bottom: 26,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      item.type == 'tv' ? text.t('series') : text.t('movie'),
+                      style: TextStyle(
+                        color: context.cs.primary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if ((item.rating ?? 0) > 0) ...[
+                      const SizedBox(width: 10),
+                      const Icon(Icons.star_rounded, size: 16, color: AppColors.star),
+                      const SizedBox(width: 3),
+                      Text(
+                        item.rating!.toStringAsFixed(1),
+                        style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                      ),
                     ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
+                  ],
+                ),
+                const SizedBox(height: 6),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: Text(
                     item.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: Colors.white,
-                      fontSize: wide ? 30 : 22,
-                      fontWeight: FontWeight.w900,
-                      height: 1.1,
-                      letterSpacing: -0.4,
+                      fontSize: wide ? 46 : 34,
+                      fontWeight: FontWeight.w800,
+                      height: 1.04,
+                      letterSpacing: -1.1,
                     ),
                   ),
-                  if (wide && (item.description ?? '').isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: 560,
-                      child: Text(
-                        item.description!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: Colors.white70, fontSize: 13.5, height: 1.35),
-                      ),
+                ),
+                if ((item.description ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Text(
+                      item.description!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: context.fgMuted, fontSize: 14, height: 1.4),
                     ),
-                  ],
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      FilledButton.icon(
-                        onPressed: () => _openPlayer(context, ref, item),
-                        icon: const Icon(Icons.play_arrow_rounded),
-                        label: Text(text.t('play_now')),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: Colors.black,
-                          minimumSize: const Size(0, 42),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      OutlinedButton.icon(
-                        onPressed: () => _openDetails(context, item),
-                        icon: const Icon(Icons.info_outline_rounded, size: 19),
-                        label: Text(text.t('details')),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: Colors.white,
-                          side: const BorderSide(color: Colors.white54),
-                          minimumSize: const Size(0, 42),
-                        ),
-                      ),
-                    ],
                   ),
                 ],
-              ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    PlayButton(
+                      label: text.t('play_now'),
+                      onTap: () => _openPlayer(context, ref, item),
+                    ),
+                    const SizedBox(width: 10),
+                    _RoundAction(
+                      icon: saved ? Icons.check_rounded : Icons.add_rounded,
+                      label: text.t(saved ? 'saved_to_list' : 'save_to_list'),
+                      onTap: () {
+                        ref.read(libraryProvider.notifier).toggle(item);
+                      },
+                    ),
+                    const SizedBox(width: 8),
+                    _RoundAction(
+                      icon: Icons.info_outline_rounded,
+                      label: text.t('details'),
+                      onTap: () => _openDetails(context, item),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _Chip extends StatelessWidget {
-  const _Chip(this.label);
+class _RoundAction extends StatelessWidget {
+  const _RoundAction({required this.icon, required this.label, required this.onTap});
+
+  final IconData icon;
   final String label;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(7),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-        child: Text(
-          label.toUpperCase(),
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 10.5,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.6,
-          ),
+  Widget build(BuildContext context) => IconButton(
+        onPressed: onTap,
+        tooltip: label,
+        icon: Icon(icon),
+        style: IconButton.styleFrom(
+          fixedSize: const Size(50, 50),
+          foregroundColor: context.fg,
+          backgroundColor: context.fg.withValues(alpha: 0.12),
         ),
-      ),
-    );
-  }
+      );
 }
 
 // ---------------------------------------------------------------------------
@@ -456,7 +607,7 @@ class _ContinueWatchingSection extends ConsumerWidget {
     final items = ref.watch(continueWatchingProvider).value ?? const <ContinueWatchItem>[];
     if (items.isEmpty) return const SizedBox.shrink();
 
-    final cardWidth = Breakpoints.isWide(context) ? 300.0 : 236.0;
+    final cardWidth = Breakpoints.isWide(context) ? 320.0 : 264.0;
     final cardHeight = cardWidth * 9 / 16;
 
     return Column(
@@ -466,7 +617,7 @@ class _ContinueWatchingSection extends ConsumerWidget {
         MediaRail(
           itemCount: items.length,
           itemWidth: cardWidth,
-          height: cardHeight + 46,
+          height: cardHeight,
           itemBuilder: (context, index) {
             final item = items[index];
             final h = item.baseHistory;
@@ -502,7 +653,7 @@ class _ContinueWatchingSection extends ConsumerWidget {
                   SizedBox(
                     height: cardHeight,
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(18),
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
@@ -512,15 +663,44 @@ class _ContinueWatchingSection extends ConsumerWidget {
                               gradient: LinearGradient(
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
-                                colors: [Colors.transparent, Color(0x99000000)],
+                                stops: [0.3, 1],
+                                colors: [Colors.transparent, Color(0xD9000000)],
                               ),
                             ),
                           ),
-                          const Center(
-                            child: CircleAvatar(
-                              radius: 22,
-                              backgroundColor: Color(0x99000000),
-                              child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 28),
+                          Positioned(
+                            left: 12,
+                            right: 12,
+                            bottom: 14,
+                            child: Row(
+                              children: [
+                                const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 30),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        h.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           Positioned(
@@ -546,19 +726,6 @@ class _ContinueWatchingSection extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 7),
-                  Text(
-                    h.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11.5, color: context.fgMuted),
-                  ),
                 ],
               ),
             );
@@ -574,8 +741,8 @@ class _ContinueWatchingSection extends ConsumerWidget {
     final mins = left.inMinutes;
     if (mins <= 0) return text.t('resume');
     return mins >= 60
-        ? '${mins ~/ 60}h ${mins % 60}m ${text.t('left')}'
-        : '$mins min ${text.t('left')}';
+        ? '${mins ~/ 60} ${text.t('hours_suffix')} ${mins % 60} ${text.t('minutes_suffix')} ${text.t('left')}'
+        : '$mins ${text.t('minutes_suffix')} ${text.t('left')}';
   }
 }
 
@@ -667,6 +834,9 @@ class _CategoryRail extends ConsumerWidget {
                 ),
               );
             }
+            if (categoryKey.startsWith('trending_')) {
+              return _RankedRail(items: items.take(10).toList(), posterWidth: w);
+            }
             return MediaRail(
               itemCount: items.length,
               itemWidth: w,
@@ -685,6 +855,64 @@ class _CategoryRail extends ConsumerWidget {
           },
         ),
       ],
+    );
+  }
+}
+
+/// Trending lists have an order, so the place is part of the card.
+class _RankedRail extends StatelessWidget {
+  const _RankedRail({required this.items, required this.posterWidth});
+
+  final List<MediaItem> items;
+  final double posterWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final height = posterWidth * 1.5;
+    final digits = posterWidth * 0.58;
+    return MediaRail(
+      itemCount: items.length,
+      itemWidth: posterWidth + digits,
+      height: height,
+      spacing: 10,
+      itemBuilder: (context, i) {
+        final item = items[i];
+        return Semantics(
+          button: true,
+          label: '${i + 1}. ${item.title}',
+          excludeSemantics: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _openDetails(context, item),
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 0,
+                  bottom: -height * 0.085,
+                  child: Text(
+                    '${i + 1}',
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(
+                      fontSize: height * 0.66,
+                      height: 1,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -height * 0.075,
+                      color: context.fg.withValues(alpha: 0.16),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: posterWidth,
+                  child: PosterImage(title: item.title, url: item.posterUrl, rating: item.rating),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -725,7 +953,7 @@ class _TokenBannerState extends ConsumerState<_TokenBanner> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(ok ? text.t('token_saved_success') : text.t('token_saved_fail')),
-        backgroundColor: ok ? Colors.green : Colors.red,
+        backgroundColor: ok ? AppColors.good : AppColors.danger,
       ),
     );
   }
@@ -733,7 +961,7 @@ class _TokenBannerState extends ConsumerState<_TokenBanner> {
   @override
   Widget build(BuildContext context) {
     final text = ref.watch(appTextProvider);
-    const amber = Color(0xFFFFB020);
+    final amber = context.cs.primary;
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
       padding: const EdgeInsets.all(16),
@@ -748,7 +976,7 @@ class _TokenBannerState extends ConsumerState<_TokenBanner> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.key_rounded, color: amber),
+              Icon(Icons.key_rounded, color: amber),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(

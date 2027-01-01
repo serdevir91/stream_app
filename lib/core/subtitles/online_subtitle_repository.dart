@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 
+import 'video_name.dart';
+
 class OnlineSubtitleResult {
   final String url;
   final String label;
@@ -9,6 +11,9 @@ class OnlineSubtitleResult {
   final double? fps;
   final String? releaseName;
 
+  /// Found by the file's name only, so it may belong to another film.
+  final bool byName;
+
   const OnlineSubtitleResult({
     required this.url,
     required this.label,
@@ -16,7 +21,18 @@ class OnlineSubtitleResult {
     this.format = 'srt',
     this.fps,
     this.releaseName,
+    this.byName = false,
   });
+
+  OnlineSubtitleResult asNameMatch() => OnlineSubtitleResult(
+        url: url,
+        label: label,
+        languageCode: languageCode,
+        format: format,
+        fps: fps,
+        releaseName: releaseName,
+        byName: true,
+      );
 }
 
 /// Scores how well a subtitle release name matches the video release name.
@@ -93,7 +109,7 @@ class OnlineSubtitleRepository {
   };
 
   final Map<String, String?> _imdbCache = {};
-  final Map<String, OnlineSubtitleResult?> _subtitleCache = {};
+  final Map<String, List<OnlineSubtitleResult>> _subtitleCache = {};
 
   Future<String?> resolveImdbId({
     required String mediaId,
@@ -148,15 +164,7 @@ class OnlineSubtitleRepository {
     String? releaseHint,
   }) async {
     final normalizedImdb = _extractImdbId(imdbId);
-    final openSubtitlesImdbId = normalizedImdb?.replaceFirst(
-      RegExp(r'^tt', caseSensitive: false),
-      '',
-    );
-    if (normalizedImdb == null ||
-        openSubtitlesImdbId == null ||
-        openSubtitlesImdbId.isEmpty) {
-      return null;
-    }
+    if (normalizedImdb == null) return null;
 
     final normalizedLanguage = _normalizeLanguageCode(languageCode);
     final languageOrder = normalizedLanguage == 'en'
@@ -164,37 +172,88 @@ class OnlineSubtitleRepository {
         : <String>[normalizedLanguage, 'en'];
 
     for (final language in languageOrder) {
-      if (_wyzieApiKey.trim().isNotEmpty) {
-        final wyzieResult = await _findBestWyzieSubtitleForLanguage(
-          imdbId: normalizedImdb,
+      final found = await findSubtitles(
+        imdbId: normalizedImdb,
+        mediaType: mediaType,
+        season: season,
+        episode: episode,
+        languageCode: language,
+        releaseHint: releaseHint,
+        firstServiceOnly: true,
+      );
+      if (found.isNotEmpty) return found.first;
+    }
+
+    return null;
+  }
+
+  /// Every usable subtitle in one language, best guess first. With
+  /// [firstServiceOnly] the second service is asked only when the first has
+  /// nothing.
+  Future<List<OnlineSubtitleResult>> findSubtitles({
+    required String imdbId,
+    required String mediaType,
+    required int season,
+    required int episode,
+    required String languageCode,
+    String? releaseHint,
+    bool firstServiceOnly = false,
+  }) async {
+    final imdb = _extractImdbId(imdbId);
+    if (imdb == null) return const [];
+    final language = _normalizeLanguageCode(languageCode);
+    Future<List<OnlineSubtitleResult>> wyzie() => _wyzieApiKey.trim().isEmpty
+        ? Future.value(const [])
+        : _wyzieSubtitles(
+            imdbId: imdb,
+            mediaType: mediaType,
+            season: season,
+            episode: episode,
+            languageCode: language,
+            releaseHint: releaseHint,
+          );
+    Future<List<OnlineSubtitleResult>> open() => _openSubtitles(
+          imdbId: imdb.substring(2),
           mediaType: mediaType,
           season: season,
           episode: episode,
           languageCode: language,
           releaseHint: releaseHint,
         );
-        if (wyzieResult != null) {
-          return wyzieResult;
-        }
-      }
-
-      final result = await _findBestOpenSubtitlesSubtitleForLanguage(
-        imdbId: openSubtitlesImdbId,
-        mediaType: mediaType,
-        season: season,
-        episode: episode,
-        languageCode: language,
-        releaseHint: releaseHint,
-      );
-      if (result != null) {
-        return result;
-      }
+    if (firstServiceOnly) {
+      final first = await wyzie();
+      return first.isNotEmpty ? first : open();
     }
-
-    return null;
+    final both = await Future.wait([wyzie(), open()]);
+    final seen = <String>{};
+    return [
+      for (final r in [...both[0], ...both[1]])
+        if (seen.add(r.url) && seen.add('name:${r.releaseName ?? r.url}')) r,
+    ];
   }
 
-  Future<OnlineSubtitleResult?> _findBestWyzieSubtitleForLanguage({
+  /// Same search for a video without a catalogue id: by the name of the file.
+  Future<List<OnlineSubtitleResult>> findSubtitlesByName(
+    VideoName name, {
+    required String languageCode,
+    String? releaseHint,
+  }) async {
+    if (name.title.length < 2) return const [];
+    final found = await _openSubtitles(
+      title: name.title,
+      mediaType: name.isEpisode ? 'tv' : 'movie',
+      season: name.season ?? 1,
+      episode: name.episode ?? 1,
+      languageCode: _normalizeLanguageCode(languageCode),
+      releaseHint: releaseHint,
+      year: name.year,
+    );
+    // A year or an episode number leaves little room for another title.
+    if (name.year != null || name.episode != null) return found;
+    return [for (final f in found) f.asNameMatch()];
+  }
+
+  Future<List<OnlineSubtitleResult>> _wyzieSubtitles({
     required String imdbId,
     required String mediaType,
     required int season,
@@ -205,7 +264,7 @@ class OnlineSubtitleRepository {
     final cacheKey =
         'wyzie:$mediaType:$imdbId:$season:$episode:$languageCode:${_wyzieApiKey.trim().hashCode}:${releaseHint.hashCode}';
     if (_subtitleCache.containsKey(cacheKey)) {
-      return _subtitleCache[cacheKey];
+      return _subtitleCache[cacheKey]!;
     }
 
     try {
@@ -233,8 +292,7 @@ class OnlineSubtitleRepository {
 
       final data = response.data;
       if (data is! List) {
-        _subtitleCache[cacheKey] = null;
-        return null;
+        return _subtitleCache[cacheKey] = const [];
       }
 
       final candidates =
@@ -248,38 +306,20 @@ class OnlineSubtitleRepository {
                   .compareTo(_scoreWyzieSubtitle(a, releaseHint)),
             );
 
-      if (candidates.isEmpty) {
-        _subtitleCache[cacheKey] = null;
-        return null;
-      }
-
-      final best = candidates.first;
-      final rawUrl = best['url']?.toString().trim() ?? '';
-      final subtitleUrl = _forceWyzieSubtitleFormat(rawUrl, 'srt');
-      final display = best['display']?.toString().trim();
-      final release = best['release']?.toString().trim();
-      final source = best['source']?.toString().trim();
-      final result = OnlineSubtitleResult(
-        url: subtitleUrl,
-        label: [
-          if (display != null && display.isNotEmpty) display,
-          if (source != null && source.isNotEmpty) source,
-          if (release != null && release.isNotEmpty) release,
-        ].join(' - '),
-        languageCode: languageCode,
-        format: 'srt',
-        releaseName: release,
-      );
-      _subtitleCache[cacheKey] = result;
-      return result;
+      return _subtitleCache[cacheKey] = [
+        for (final item in candidates.take(_maxPerService))
+          _fromWyzie(item, languageCode),
+      ];
     } catch (_) {
-      _subtitleCache[cacheKey] = null;
-      return null;
+      // Not cached: the next try may get through.
+      return const [];
     }
   }
 
-  Future<OnlineSubtitleResult?> _findBestOpenSubtitlesSubtitleForLanguage({
-    required String imdbId,
+  Future<List<OnlineSubtitleResult>> _openSubtitles({
+    String? imdbId,
+    String? title,
+    int? year,
     required String mediaType,
     required int season,
     required int episode,
@@ -289,15 +329,19 @@ class OnlineSubtitleRepository {
     final osLanguage =
         _openSubtitlesLanguageCodes[languageCode] ?? languageCode;
     final cacheKey =
-        '$mediaType:$imdbId:$season:$episode:$osLanguage:${releaseHint.hashCode}';
+        '$mediaType:${imdbId ?? '$title $year'}:$season:$episode:$osLanguage:${releaseHint.hashCode}';
     if (_subtitleCache.containsKey(cacheKey)) {
-      return _subtitleCache[cacheKey];
+      return _subtitleCache[cacheKey]!;
     }
 
     try {
+      // The service wants its parameters in alphabetical order.
+      final film = imdbId != null
+          ? 'imdbid-$imdbId'
+          : 'query-${Uri.encodeComponent(title!.toLowerCase())}';
       final path = mediaType == 'tv'
-          ? '/search/episode-$episode/imdbid-$imdbId/season-$season/sublanguageid-$osLanguage'
-          : '/search/imdbid-$imdbId/sublanguageid-$osLanguage';
+          ? '/search/episode-$episode/$film/season-$season/sublanguageid-$osLanguage'
+          : '/search/$film/sublanguageid-$osLanguage';
 
       final response = await _dio.get(
         'https://rest.opensubtitles.org$path',
@@ -313,8 +357,7 @@ class OnlineSubtitleRepository {
 
       final data = response.data;
       if (data is! List) {
-        _subtitleCache[cacheKey] = null;
-        return null;
+        return _subtitleCache[cacheKey] = const [];
       }
 
       final candidates =
@@ -322,46 +365,66 @@ class OnlineSubtitleRepository {
               .whereType<Map>()
               .map((item) => Map<String, dynamic>.from(item))
               .where(_isUsableSubtitle)
+              .where((item) {
+                // A name search also brings films that only sound alike.
+                if (imdbId != null || year == null) return true;
+                final y = int.tryParse('${item['MovieYear']}');
+                return y == null || (y - year).abs() <= 1;
+              })
               .toList()
             ..sort(
               (a, b) => _scoreSubtitle(b, releaseHint)
                   .compareTo(_scoreSubtitle(a, releaseHint)),
             );
 
-      if (candidates.isEmpty) {
-        _subtitleCache[cacheKey] = null;
-        return null;
-      }
-
-      final best = candidates.first;
-      final downloadUrl = best['SubDownloadLink']?.toString().trim() ?? '';
-      final subtitleUrl = _buildWyzieSubtitleUrl(downloadUrl) ?? downloadUrl;
-      if (subtitleUrl.isEmpty) {
-        _subtitleCache[cacheKey] = null;
-        return null;
-      }
-
-      final fileName = best['SubFileName']?.toString().trim();
-      final languageName = best['LanguageName']?.toString().trim();
-      final result = OnlineSubtitleResult(
-        url: subtitleUrl,
-        label: [
-          if (languageName != null && languageName.isNotEmpty) languageName,
-          if (fileName != null && fileName.isNotEmpty) fileName,
-        ].join(' - '),
-        languageCode: languageCode,
-        format: 'srt',
-        fps: _parseFps(best['MovieFPS']),
-        releaseName: best['MovieReleaseName']?.toString().trim().isNotEmpty == true
-            ? best['MovieReleaseName'].toString().trim()
-            : fileName,
-      );
-      _subtitleCache[cacheKey] = result;
-      return result;
+      return _subtitleCache[cacheKey] = [
+        for (final item in candidates.take(_maxPerService))
+          _fromOpenSubtitles(item, languageCode),
+      ];
     } catch (_) {
-      _subtitleCache[cacheKey] = null;
-      return null;
+      // Not cached: the next try may get through.
+      return const [];
     }
+  }
+
+  static const int _maxPerService = 15;
+
+  OnlineSubtitleResult _fromWyzie(Map<String, dynamic> item, String language) {
+    final display = item['display']?.toString().trim();
+    final release = item['release']?.toString().trim();
+    final source = item['source']?.toString().trim();
+    return OnlineSubtitleResult(
+      url: _forceWyzieSubtitleFormat(item['url'].toString().trim(), 'srt'),
+      label: [
+        if (display != null && display.isNotEmpty) display,
+        if (source != null && source.isNotEmpty) source,
+        if (release != null && release.isNotEmpty) release,
+      ].join(' - '),
+      languageCode: language,
+      format: 'srt',
+      releaseName: release,
+    );
+  }
+
+  OnlineSubtitleResult _fromOpenSubtitles(
+    Map<String, dynamic> item,
+    String language,
+  ) {
+    final downloadUrl = item['SubDownloadLink'].toString().trim();
+    final fileName = item['SubFileName']?.toString().trim();
+    final languageName = item['LanguageName']?.toString().trim();
+    final release = item['MovieReleaseName']?.toString().trim();
+    return OnlineSubtitleResult(
+      url: _buildWyzieSubtitleUrl(downloadUrl) ?? downloadUrl,
+      label: [
+        if (languageName != null && languageName.isNotEmpty) languageName,
+        if (fileName != null && fileName.isNotEmpty) fileName,
+      ].join(' - '),
+      languageCode: language,
+      format: 'srt',
+      fps: _parseFps(item['MovieFPS']),
+      releaseName: release != null && release.isNotEmpty ? release : fileName,
+    );
   }
 
   bool _isUsableSubtitle(Map<String, dynamic> item) {

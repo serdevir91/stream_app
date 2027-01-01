@@ -45,202 +45,98 @@ class HomeCategoriesManagerScreen extends ConsumerWidget {
       updateCategories(updated);
     }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(text.t('homepage_categories')),
-        centerTitle: true,
-      ),
-      body: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            sliver: SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    text.t('active_categories'),
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.redAccent,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    text.t('drag_to_reorder'),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Colors.grey,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
+    Widget heading(String title, [String? note]) => SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 10),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+                if (note != null) ...[
+                  const SizedBox(height: 2),
+                  Text(note, style: TextStyle(fontSize: 13, color: context.fgMuted)),
                 ],
-              ),
+              ],
             ),
           ),
+        );
+
+    Widget row(String cat, {Key? key, Widget? leading, required Widget trailing}) => Padding(
+          key: key,
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Material(
+            color: context.card,
+            borderRadius: BorderRadius.circular(16),
+            child: ListTile(
+              contentPadding: const EdgeInsets.only(left: 16, right: 6),
+              leading: leading,
+              title: Text(text.t(cat), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+              trailing: trailing,
+            ),
+          ),
+        );
+
+    Widget note(String message) => SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(message, textAlign: TextAlign.center, style: TextStyle(color: context.fgMuted)),
+          ),
+        );
+
+    return Scaffold(
+      appBar: AppBar(title: Text(text.t('homepage_categories'))),
+      body: CustomScrollView(
+        slivers: [
+          heading(text.t('active_categories'), text.t('drag_to_reorder')),
           if (activeCategories.isEmpty)
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              sliver: SliverToBoxAdapter(
-                child: Card(
-                  elevation: 0,
-                  color: Colors.grey.shade900.withValues(alpha: 0.5),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(color: Colors.grey.shade800),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(24.0),
-                    child: Center(
-                      child: Text(
-                        text.t('no_active_categories'),
-                        style: TextStyle(color: context.fgMuted),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            )
+            note(text.t('no_active_categories'))
           else
             SliverPadding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              sliver: SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) {
-                    // Custom ReorderableList implementation inside CustomScrollView using ReorderableDelayForDragMode
-                    // but wait, standard ReorderableListView is easier to wrap in a SliverToBoxAdapter.
-                    // Let's use a standard ReorderableListView in a SliverToBoxAdapter for perfect stability.
-                    return const SizedBox.shrink();
-                  },
-                  childCount: 0,
-                ),
-              ),
-            ),
-          SliverToBoxAdapter(
-            child: activeCategories.isEmpty
-                ? const SizedBox.shrink()
-                : Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade900.withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.grey.shade800),
+              sliver: SliverReorderableList(
+                itemCount: activeCategories.length,
+                // ignore: deprecated_member_use
+                onReorder: onReorder,
+                itemBuilder: (context, index) {
+                  final cat = activeCategories[index];
+                  return ReorderableDelayedDragStartListener(
+                    key: ValueKey(cat),
+                    index: index,
+                    child: row(
+                      cat,
+                      leading: ReorderableDragStartListener(
+                        index: index,
+                        child: Icon(Icons.drag_indicator, color: context.fgFaint),
                       ),
-                      child: ReorderableListView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: activeCategories.length,
-                        // ignore: deprecated_member_use
-                        onReorder: onReorder,
-                        itemBuilder: (context, index) {
-                          final cat = activeCategories[index];
-                          return Card(
-                            key: ValueKey(cat),
-                            margin: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            color: Colors.grey.shade900,
-                            elevation: 1,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 4,
-                              ),
-                              leading: const Icon(
-                                Icons.drag_indicator,
-                                color: Colors.grey,
-                              ),
-                              title: Text(
-                                text.t(cat),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              trailing: IconButton(
-                                icon: const Icon(
-                                  Icons.remove_circle_outline,
-                                  color: Colors.redAccent,
-                                ),
-                                onPressed: () => removeCategory(cat),
-                              ),
-                            ),
-                          );
-                        },
+                      trailing: IconButton(
+                        tooltip: MaterialLocalizations.of(context).deleteButtonTooltip,
+                        icon: Icon(Icons.remove_circle_outline, color: context.fgMuted),
+                        onPressed: () => removeCategory(cat),
                       ),
                     ),
-                  ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
-            sliver: SliverToBoxAdapter(
-              child: Text(
-                text.t('available_categories'),
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.greenAccent,
-                ),
+                  );
+                },
               ),
             ),
-          ),
+          heading(text.t('available_categories')),
           if (availableCategories.isEmpty)
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              sliver: SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.all(12.0),
-                  child: Center(
-                    child: Text(
-                      text.t('all_categories_active'),
-                      style: const TextStyle(color: Colors.grey, fontSize: 13),
-                    ),
-                  ),
-                ),
-              ),
-            )
+            note(text.t('all_categories_active'))
           else
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-              sliver: SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) {
-                    final cat = availableCategories[index];
-                    return Card(
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      color: Colors.grey.shade900.withValues(alpha: 0.6),
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        side: BorderSide(color: Colors.grey.shade800),
-                      ),
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 2,
-                        ),
-                        title: Text(
-                          text.t(cat),
-                          style: const TextStyle(fontSize: 14),
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(
-                            Icons.add_circle_outline,
-                            color: Colors.greenAccent,
-                          ),
-                          onPressed: () => addCategory(cat),
-                        ),
-                      ),
-                    );
-                  },
-                  childCount: availableCategories.length,
-                ),
+              sliver: SliverList.builder(
+                itemCount: availableCategories.length,
+                itemBuilder: (context, index) {
+                  final cat = availableCategories[index];
+                  return row(
+                    cat,
+                    trailing: IconButton(
+                      tooltip: text.t('add'),
+                      icon: Icon(Icons.add_circle, color: context.cs.primary),
+                      onPressed: () => addCategory(cat),
+                    ),
+                  );
+                },
               ),
             ),
         ],

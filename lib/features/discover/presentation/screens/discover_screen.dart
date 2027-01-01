@@ -9,6 +9,7 @@ import '../../../search/domain/entities/media_item.dart';
 import '../../../search/presentation/screens/media_details_screen.dart';
 import '../providers/discover_provider.dart';
 import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/theme/app_theme.dart';
 
 class DiscoverScreen extends ConsumerStatefulWidget {
   const DiscoverScreen({super.key});
@@ -102,7 +103,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen>
 
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF1E1E26),
+      backgroundColor: AppColors.ink2,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -251,10 +252,10 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen>
         duration: const Duration(milliseconds: 180),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: isSelected ? Colors.deepPurpleAccent : Colors.white.withValues(alpha: 0.06),
+          color: isSelected ? AppColors.ember : Colors.white.withValues(alpha: 0.06),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: isSelected ? Colors.deepPurpleAccent : Colors.white12,
+            color: isSelected ? AppColors.ember : Colors.white12,
           ),
         ),
         child: Text(
@@ -276,7 +277,6 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen>
     final notifier = ref.read(discoverProvider.notifier);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F0F13),
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -318,10 +318,10 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen>
                     child: ChoiceChip(
                       label: Text(label),
                       selected: isSelected,
-                      selectedColor: Colors.deepPurpleAccent,
+                      selectedColor: AppColors.ember,
                       backgroundColor: Colors.white.withValues(alpha: 0.05),
                       side: BorderSide(
-                        color: isSelected ? Colors.deepPurpleAccent : Colors.white10,
+                        color: isSelected ? AppColors.ember : Colors.white10,
                       ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10),
@@ -551,7 +551,9 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen>
                             border: Border.all(color: Colors.white24),
                           ),
                           child: Text(
-                            item.type == 'tv' ? 'DİZİ' : 'FİLM',
+                            text.languageCode == 'tr'
+                                ? (item.type == 'tv' ? 'DİZİ' : 'FİLM')
+                                : (item.type == 'tv' ? 'SERIES' : 'FILM'),
                             style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.bold,
@@ -578,17 +580,17 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen>
                             decoration: BoxDecoration(
                               color: Colors.green.withValues(alpha: 0.25),
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: const Color(0xFF00E054), width: 3),
+                              border: Border.all(color: AppColors.good, width: 3),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.check_circle_rounded, color: Color(0xFF00E054), size: 24),
+                                const Icon(Icons.check_circle_rounded, color: AppColors.good, size: 24),
                                 const SizedBox(width: 8),
                                 Text(
                                   text.languageCode == 'tr' ? 'İZLEDİM' : 'WATCHED',
                                   style: const TextStyle(
-                                    color: Color(0xFF00E054),
+                                    color: AppColors.good,
                                     fontWeight: FontWeight.w900,
                                     fontSize: 20,
                                     letterSpacing: 1.2,
@@ -685,12 +687,12 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen>
                               Text(
                                 text.languageCode == 'tr' ? 'Detayları Gör' : 'View Details',
                                 style: const TextStyle(
-                                  color: Colors.deepPurpleAccent,
+                                  color: AppColors.ember,
                                   fontWeight: FontWeight.bold,
                                   fontSize: 12,
                                 ),
                               ),
-                              const Icon(Icons.chevron_right, color: Colors.deepPurpleAccent, size: 16),
+                              const Icon(Icons.chevron_right, color: AppColors.ember, size: 16),
                             ],
                           ),
                         ],
@@ -760,7 +762,7 @@ class _DiscoverScreenState extends ConsumerState<DiscoverScreen>
           // Watched Button (Swipe Right equivalent)
           _buildCircleButton(
             icon: Icons.check_circle_rounded,
-            color: const Color(0xFF00E054),
+            color: AppColors.good,
             size: 60,
             iconSize: 34,
             onPressed: () => _triggerSwipe(true, item),

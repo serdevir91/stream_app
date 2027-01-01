@@ -8,6 +8,7 @@ import '../../domain/models/anime_item.dart';
 import '../providers/anime_providers.dart';
 import 'anime_details_screen.dart';
 import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/theme/app_theme.dart';
 
 class AnimeSearchScreen extends ConsumerStatefulWidget {
   const AnimeSearchScreen({super.key});
@@ -81,9 +82,7 @@ class _AnimeSearchScreenState extends ConsumerState<AnimeSearchScreen> {
     final text = ref.watch(appTextProvider);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F0F13),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0F0F13),
         elevation: 0,
         title: TextField(
           controller: _searchController,
@@ -127,7 +126,7 @@ class _AnimeSearchScreenState extends ConsumerState<AnimeSearchScreen> {
 
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator(color: Colors.deepPurpleAccent))
+                ? const Center(child: CircularProgressIndicator(color: AppColors.ember))
                 : _searchController.text.trim().isEmpty
                     ? Center(
                         child: Column(
@@ -203,10 +202,10 @@ class _AnimeSearchScreenState extends ConsumerState<AnimeSearchScreen> {
                                                 item.posterUrl!,
                                                 fit: BoxFit.cover,
                                                 errorBuilder: (_, _, _) =>
-                                                    const ColoredBox(color: Color(0xFF1E1E28)),
+                                                    const ColoredBox(color: AppColors.ink2),
                                               )
                                             else
-                                              const ColoredBox(color: Color(0xFF1E1E28)),
+                                              const ColoredBox(color: AppColors.ink2),
                                             if (item.score != null && item.score! > 0)
                                               Positioned(
                                                 top: 4,
@@ -269,10 +268,10 @@ class _AnimeSearchScreenState extends ConsumerState<AnimeSearchScreen> {
     return ChoiceChip(
       label: Text(label),
       selected: isSelected,
-      selectedColor: Colors.deepPurpleAccent,
+      selectedColor: AppColors.ember,
       backgroundColor: Colors.white.withValues(alpha: 0.05),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      side: BorderSide(color: isSelected ? Colors.deepPurpleAccent : Colors.white12),
+      side: BorderSide(color: isSelected ? AppColors.ember : Colors.white12),
       labelStyle: TextStyle(
         color: isSelected ? Colors.white : Colors.white70,
         fontSize: 11,

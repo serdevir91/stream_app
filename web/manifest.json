@@ -1,11 +1,11 @@
 {
-    "name": "stream_app",
-    "short_name": "stream_app",
+    "name": "Stream App",
+    "short_name": "Stream App",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0B0D12",
+    "theme_color": "#0B0D12",
+    "description": "Films and series in one player, with subtitles that stay in time.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

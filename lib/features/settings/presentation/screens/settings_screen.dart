@@ -23,6 +23,7 @@ import '../../../../core/player/external_player_service.dart';
 import '../../../../core/widgets/ui_kit.dart';
 import '../../../../core/backend/mirrors.dart';
 import 'home_categories_manager_screen.dart';
+import '../../../../core/theme/app_theme.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -48,6 +49,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   List<ExternalPlayerApp> _externalApps = const [];
   bool _externalAppsRequested = false;
   bool _autoSelectSubtitle = false;
+  bool _autoSyncSubtitles = true;
   double _defaultSubtitleOffset = 0.0;
   String _librarySort = 'recent';
   bool _watchHistoryEnabled = true;
@@ -118,6 +120,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       });
     }
     _autoSelectSubtitle = settings.autoSelectSubtitle;
+    _autoSyncSubtitles = settings.autoSyncSubtitles;
     _defaultSubtitleOffset = settings.defaultSubtitleOffset;
     _librarySort = settings.librarySort;
     _watchHistoryEnabled = settings.watchHistoryEnabled;
@@ -152,6 +155,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       videoPlayer: _videoPlayer,
       externalPlayer: _externalPlayer,
       autoSelectSubtitle: _autoSelectSubtitle,
+      autoSyncSubtitles: _autoSyncSubtitles,
       defaultSubtitleOffset: _defaultSubtitleOffset,
       librarySort: _librarySort,
       watchHistoryEnabled: _watchHistoryEnabled,
@@ -174,7 +178,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     final text = ref.read(appTextProvider);
     late final String message;
-    late final Color backgroundColor;
+    Color? backgroundColor;
 
     switch (syncStatus) {
       case TmdbSyncStatus.synced:
@@ -183,7 +187,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         break;
       case TmdbSyncStatus.skipped:
         message = text.t('settings_saved');
-        backgroundColor = Colors.deepPurpleAccent;
         break;
       case TmdbSyncStatus.failed:
         message = text.t('settings_saved_backend_fail');
@@ -393,7 +396,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('${text.t('new_update_found')}: ${info.latestVersion}'),
-            backgroundColor: Colors.deepPurpleAccent,
           ),
         );
       }
@@ -624,7 +626,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             title: text.t('completion_percentage'),
             subtitle: text.t('completion_percentage_desc'),
             value: _completionPercentage,
-            options: [for (final p in const [80, 85, 90, 95]) (p, '%$p')],
+            options: [for (final p in const [80, 85, 90, 95]) (p, text.percent(p))],
             onChanged: (v) => _apply(() => _completionPercentage = v),
           ),
         ],
@@ -644,6 +646,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             title: text.t('auto_select_subtitle'),
             value: _autoSelectSubtitle,
             onChanged: (v) => _apply(() => _autoSelectSubtitle = v),
+          ),
+          _switchTile(
+            icon: Icons.graphic_eq_rounded,
+            title: text.t('auto_sync'),
+            subtitle: text.t('auto_sync_desc'),
+            value: _autoSyncSubtitles,
+            onChanged: (v) => _apply(() => _autoSyncSubtitles = v),
           ),
         ],
       ),
@@ -696,7 +705,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             icon: Icons.vpn_key_rounded,
             title: 'TMDB API',
             subtitle: hasToken ? text.t('connected') : text.t('not_configured_tap'),
-            subtitleColor: hasToken ? const Color(0xFF22C55E) : Colors.orange,
+            subtitleColor: hasToken ? AppColors.good : Colors.orange,
             trailing: Icon(Icons.edit_rounded, color: context.fgFaint, size: 18),
             onTap: () => _openTmdbModal(context, text),
           ),
@@ -817,7 +826,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           if (_updateError.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-              child: Text(_updateError, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+              child: Text(_updateError, style: const TextStyle(color: AppColors.danger, fontSize: 12)),
             ),
           _navTile(
             icon: Icons.star_rate_rounded,
@@ -861,7 +870,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             )
           : ListView(
-              padding: const EdgeInsets.fromLTRB(0, 4, 0, 32),
+              padding: EdgeInsets.fromLTRB(0, 4, 0, 24 + MediaQuery.paddingOf(context).bottom),
               children: sections,
             ),
     );
@@ -930,8 +939,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     onPressed: () => showTmdbTokenInstructions(context, text),
                   ),
                   FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: Colors.deepPurpleAccent),
-                    onPressed: () {
+                                        onPressed: () {
                       Navigator.pop(ctx);
                       _saveSettings();
                     },
@@ -1002,8 +1010,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: Colors.deepPurpleAccent),
-                      onPressed: _isSyncRegistering
+                                            onPressed: _isSyncRegistering
                           ? null
                           : () async {
                               setModalState(() => _isSyncRegistering = true);

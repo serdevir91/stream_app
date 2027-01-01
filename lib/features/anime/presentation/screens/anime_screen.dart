@@ -13,6 +13,7 @@ import 'anime_search_screen.dart';
 import 'anime_discover_screen.dart';
 import 'anime_extensions_screen.dart';
 import '../../../../core/widgets/app_network_image.dart';
+import '../../../../core/theme/app_theme.dart';
 
 class AnimeScreen extends ConsumerStatefulWidget {
   const AnimeScreen({super.key});
@@ -61,7 +62,6 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
     final notifier = ref.read(animeHomeScreenProvider.notifier);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0F0F13),
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -109,7 +109,7 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
             },
           ),
           IconButton(
-            icon: const Icon(Icons.extension_rounded, color: Colors.deepPurpleAccent),
+            icon: const Icon(Icons.extension_rounded, color: AppColors.ember),
             tooltip: text.languageCode == 'tr' ? 'Anime Eklentileri' : 'Anime Extensions',
             onPressed: () {
               Navigator.of(context).push(
@@ -135,10 +135,10 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
       ),
       body: RefreshIndicator(
         onRefresh: () => notifier.loadHomeData(),
-        color: Colors.deepPurpleAccent,
-        backgroundColor: const Color(0xFF1A1A24),
+        color: AppColors.ember,
+        backgroundColor: AppColors.ink2,
         child: state.isLoading && state.spotlight.isEmpty
-            ? const Center(child: CircularProgressIndicator(color: Colors.deepPurpleAccent))
+            ? const Center(child: CircularProgressIndicator(color: AppColors.ember))
             : state.error != null && state.trending.isEmpty
                 ? Center(
                     child: Padding(
@@ -200,7 +200,7 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
                                 ),
                                 borderRadius: BorderRadius.circular(16),
                                 border: Border.all(
-                                  color: Colors.deepPurpleAccent.withValues(alpha: 0.4),
+                                  color: AppColors.ember.withValues(alpha: 0.4),
                                 ),
                               ),
                               child: Row(
@@ -208,7 +208,7 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
                                   Container(
                                     padding: const EdgeInsets.all(10),
                                     decoration: BoxDecoration(
-                                      color: Colors.deepPurpleAccent.withValues(alpha: 0.25),
+                                      color: AppColors.ember.withValues(alpha: 0.25),
                                       shape: BoxShape.circle,
                                     ),
                                     child: const Icon(Icons.style_rounded, color: Colors.amberAccent, size: 22),
@@ -252,7 +252,7 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
                             const Center(
                               child: Padding(
                                 padding: EdgeInsets.all(24),
-                                child: CircularProgressIndicator(color: Colors.deepPurpleAccent),
+                                child: CircularProgressIndicator(color: AppColors.ember),
                               ),
                             )
                           else if (state.genreItems.isNotEmpty)
@@ -467,7 +467,7 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(16),
                     child: Container(
-                      color: const Color(0xFF1E1E28),
+                      color: AppColors.ink2,
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
@@ -478,7 +478,7 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
                               fit: BoxFit.cover,
                               alignment: Alignment.center,
                               errorBuilder: (context, error, stackTrace) =>
-                                  const ColoredBox(color: Color(0xFF1E1E28)),
+                                  const ColoredBox(color: AppColors.ink2),
                             )
                           else if (anime.posterUrl != null && anime.posterUrl!.isNotEmpty)
                             AppNetworkImage(
@@ -488,10 +488,10 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
                               color: Colors.black.withValues(alpha: 0.75),
                               colorBlendMode: BlendMode.darken,
                               errorBuilder: (context, error, stackTrace) =>
-                                  const ColoredBox(color: Color(0xFF1E1E28)),
+                                  const ColoredBox(color: AppColors.ink2),
                             )
                           else
-                            const ColoredBox(color: Color(0xFF1E1E28)),
+                            const ColoredBox(color: AppColors.ink2),
 
                           // Gradient Overlay
                           Container(
@@ -546,7 +546,7 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                   decoration: BoxDecoration(
-                                    color: Colors.deepPurpleAccent.withValues(alpha: 0.85),
+                                    color: AppColors.ember.withValues(alpha: 0.85),
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
@@ -669,7 +669,7 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
               width: isSelected ? 18 : 6,
               height: 6,
               decoration: BoxDecoration(
-                color: isSelected ? Colors.deepPurpleAccent : Colors.white24,
+                color: isSelected ? AppColors.ember : Colors.white24,
                 borderRadius: BorderRadius.circular(3),
               ),
             );
@@ -702,10 +702,10 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
               child: ChoiceChip(
                 label: Text(text.languageCode == 'tr' ? 'Tümü' : 'All'),
                 selected: isAll,
-                selectedColor: Colors.deepPurpleAccent,
+                selectedColor: AppColors.ember,
                 backgroundColor: Colors.white.withValues(alpha: 0.05),
                 side: BorderSide(
-                  color: isAll ? Colors.deepPurpleAccent : Colors.white12,
+                  color: isAll ? AppColors.ember : Colors.white12,
                 ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
@@ -728,10 +728,10 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
             child: ChoiceChip(
               label: Text(genre),
               selected: isSelected,
-              selectedColor: Colors.deepPurpleAccent,
+              selectedColor: AppColors.ember,
               backgroundColor: Colors.white.withValues(alpha: 0.05),
               side: BorderSide(
-                color: isSelected ? Colors.deepPurpleAccent : Colors.white12,
+                color: isSelected ? AppColors.ember : Colors.white12,
               ),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
@@ -802,12 +802,12 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
                     Text(
                       text.languageCode == 'tr' ? 'Tümü' : 'View All',
                       style: const TextStyle(
-                        color: Colors.deepPurpleAccent,
+                        color: AppColors.ember,
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
-                    const Icon(Icons.chevron_right_rounded, color: Colors.deepPurpleAccent, size: 16),
+                    const Icon(Icons.chevron_right_rounded, color: AppColors.ember, size: 16),
                   ],
                 ),
               ),
@@ -867,9 +867,9 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
                             item.posterUrl!,
                             fit: BoxFit.cover,
                             errorBuilder: (context, error, stackTrace) =>
-                                const ColoredBox(color: Color(0xFF1E1E28)),
+                                const ColoredBox(color: AppColors.ink2),
                           )
-                        : const ColoredBox(color: Color(0xFF1E1E28)),
+                        : const ColoredBox(color: AppColors.ink2),
                   ),
 
                   // Rating badge
@@ -930,7 +930,7 @@ class _AnimeScreenState extends ConsumerState<AnimeScreen> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: Colors.deepPurpleAccent.withValues(alpha: 0.85),
+                          color: AppColors.ember.withValues(alpha: 0.85),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: const Text(

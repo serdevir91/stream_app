@@ -31,7 +31,10 @@ final watchHistoryChangesProvider = StreamProvider<int>((ref) {
 final continueWatchingProvider = FutureProvider<List<ContinueWatchItem>>((ref) async {
   ref.watch(watchHistoryChangesProvider);
   final repo = ref.watch(watchHistoryRepositoryProvider);
-  final items = repo.getContinueWatchingItems();
+  final items = repo
+      .getContinueWatchingItems()
+      .where((i) => !i.baseHistory.mediaId.startsWith('open:'))
+      .toList();
 
   final searchRepo = ref.watch(searchRepositoryProvider);
 

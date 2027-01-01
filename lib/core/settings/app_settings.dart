@@ -59,6 +59,9 @@ class AppSettings {
   /// rank sources and as the default download quality.
   final String preferredQuality;
 
+  /// Line subtitles up with the speech in the video.
+  final bool autoSyncSubtitles;
+
   /// Preferred height in pixels, or null for automatic.
   int? get preferredHeight => int.tryParse(preferredQuality);
 
@@ -85,6 +88,7 @@ class AppSettings {
     this.completedPlays = 0,
     this.reviewPromptShown = false,
     this.preferredQuality = 'auto',
+    this.autoSyncSubtitles = true,
   });
 
   static const AppSettings defaults = AppSettings(
@@ -131,6 +135,7 @@ class AppSettings {
     int? completedPlays,
     bool? reviewPromptShown,
     String? preferredQuality,
+    bool? autoSyncSubtitles,
   }) {
     return AppSettings(
       appLanguage: appLanguage ?? this.appLanguage,
@@ -157,6 +162,7 @@ class AppSettings {
       completedPlays: completedPlays ?? this.completedPlays,
       reviewPromptShown: reviewPromptShown ?? this.reviewPromptShown,
       preferredQuality: preferredQuality ?? this.preferredQuality,
+      autoSyncSubtitles: autoSyncSubtitles ?? this.autoSyncSubtitles,
     );
   }
 
@@ -185,6 +191,7 @@ class AppSettings {
       'completedPlays': completedPlays,
       'reviewPromptShown': reviewPromptShown,
       'preferredQuality': preferredQuality,
+      'autoSyncSubtitles': autoSyncSubtitles,
     };
   }
 
@@ -227,6 +234,7 @@ class AppSettings {
           map['completedPlays'] is int ? map['completedPlays'] as int : 0,
       reviewPromptShown: (map['reviewPromptShown'] ?? false) == true,
       preferredQuality: (map['preferredQuality'] ?? 'auto').toString(),
+      autoSyncSubtitles: (map['autoSyncSubtitles'] ?? true) == true,
     );
   }
 }
@@ -278,15 +286,15 @@ const Map<String, String> supportedAppLanguages = {
 };
 
 const Map<String, String> supportedSubtitleLanguages = {
-  'tr': 'Turkce',
+  'tr': 'Türkçe',
   'en': 'English',
-  'es': 'Espanol',
+  'es': 'Español',
   'de': 'Deutsch',
-  'fr': 'Francais',
+  'fr': 'Français',
   'it': 'Italiano',
-  'pt': 'Portugues',
-  'ru': 'Russian',
-  'ar': 'Arabic',
+  'pt': 'Português',
+  'ru': 'Русский',
+  'ar': 'العربية',
 };
 
 const Map<String, String> supportedLibrarySortOptions = {
